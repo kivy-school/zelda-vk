@@ -6,7 +6,7 @@ dependencies = [
     "kivent",
     "kivy>=2.3.1",
     "kivy-vk-skia",
-    "kivy-vulkan",
+    "kivy-vk",
 ]
 
 [project.scripts]
@@ -41,7 +41,7 @@ output = "src/zelda_vk/shaders/stage.spv"
 target = "graphics"
 
 [tool.uv.sources]
-kivy-vulkan = { path = "../kivy-vulkan" }
+kivy-vk = { path = "../kivy-vk" }
 kivy-vk-skia = { path = "../kivy-vk-skia" }
 kivent = { path = "../kivent" }
 #kivent-core = { path = "kivent/modules/core", editable = false }

@@ -6,7 +6,7 @@
 # game gets them, and imports what is named: once for each Python the folder
 # has wheels for::
 #
-#     uv run tools/try_wheels.py wheels --import kivy_vulkan --import skia
+#     uv run tools/try_wheels.py wheels --import kivy_vk --import skia
 #
 # The folder goes before PyPI: a project it has is taken from it. What its
 # wheels need and it does not have comes from PyPI. Wheels for another

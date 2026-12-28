@@ -24,8 +24,8 @@ on:
       projectk:
         description: ProjectK branch
         default: init_commit
-      kivy_vulkan:
-        description: kivy-vulkan branch
+      kivy_vk:
+        description: kivy-vk branch
         default: init_commit
       kivy_vk_skia:
         description: kivy-vk-skia branch
@@ -59,7 +59,7 @@ jobs:
     runs-on: macos-26-intel
     timeout-minutes: 60
     env:
-      # As kivy-vulkan, which runs on macOS 11 and newer. An installer that
+      # As kivy-vk, which runs on macOS 11 and newer. An installer that
       # is offered PyPI's Kivy as well then takes this one.
       MACOSX_DEPLOYMENT_TARGET: "11.0"
       # The game's own uv settings are for playing it: they name a folder
@@ -93,27 +93,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # kivy-vulkan, and kivy-vk-skia, which is built against it and against
+  # kivy-vk, and kivy-vk-skia, which is built against it and against
   # the Skia in its folder.
   vulkan:
-    name: kivy-vulkan, kivy-vk-skia
+    name: kivy-vk, kivy-vk-skia
     needs: kivy
     runs-on: macos-26-intel
     timeout-minutes: 330
     env:
       # Where a build finds the wheels built before it: Kivy, and
-      # kivy-vulkan for kivy-vk-skia.
+      # kivy-vk for kivy-vk-skia.
       KIVY_WHEELS: ${{ github.workspace }}/wheels
       PIP_FIND_LINKS: ${{ github.workspace }}/wheels
       # MoltenVK, shaderc and Skia: where they are built, and where
-      # kivy-vulkan and kivy-vk-skia are built against them.
-      KIVY_DEPS_ROOT: ${{ github.workspace }}/kivy-vulkan/kivy-dependencies
+      # kivy-vk and kivy-vk-skia are built against them.
+      KIVY_DEPS_ROOT: ${{ github.workspace }}/kivy-vk/kivy-dependencies
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: NucleantUI/kivy-vulkan
-          ref: ${{ inputs.kivy_vulkan }}
-          path: kivy-vulkan
+          repository: NucleantUI/kivy-vk
+          ref: ${{ inputs.kivy_vk }}
+          path: kivy-vk
 
       - uses: actions/checkout@v7
         with:
@@ -136,14 +136,14 @@ jobs:
         id: dependencies
         with:
           path: |
-            kivy-vulkan/kivy-dependencies/dist
-            kivy-vulkan/kivy-dependencies/build/skia/src
-          key: kivy-dependencies-${{ runner.os }}-universal-${{ hashFiles('kivy-vulkan/tools/build_*_dependencies.py') }}
+            kivy-vk/kivy-dependencies/dist
+            kivy-vk/kivy-dependencies/build/skia/src
+          key: kivy-dependencies-${{ runner.os }}-universal-${{ hashFiles('kivy-vk/tools/build_*_dependencies.py') }}
 
       # Each library holds both machines: a wheel is linked with its part.
       - name: Build MoltenVK, shaderc and Skia
         if: steps.dependencies.outputs.cache-hit != 'true'
-        working-directory: kivy-vulkan
+        working-directory: kivy-vk
         run: |
           uv run --no-project tools/build_vulkan_dependencies.py --arch universal --clean
           uv run --no-project tools/build_skia_dependencies.py --arch universal
@@ -154,12 +154,12 @@ jobs:
         if: steps.dependencies.outputs.cache-hit != 'true'
         with:
           path: |
-            kivy-vulkan/kivy-dependencies/dist
-            kivy-vulkan/kivy-dependencies/build/skia/src
+            kivy-vk/kivy-dependencies/dist
+            kivy-vk/kivy-dependencies/build/skia/src
           key: ${{ steps.dependencies.outputs.cache-primary-key }}
 
-      - name: Build kivy-vulkan
-        working-directory: kivy-vulkan
+      - name: Build kivy-vk
+        working-directory: kivy-vk
         run: uvx "$CIBUILDWHEEL" --output-dir ../wheels
 
       - name: Build kivy-vk-skia
@@ -170,7 +170,7 @@ jobs:
         with:
           name: vulkan
           path: |
-            wheels/kivy_vulkan-*.whl
+            wheels/kivy_vk-*.whl
             wheels/kivy_vk_skia-*.whl
           if-no-files-found: error
           retention-days: 7
@@ -245,7 +245,7 @@ jobs:
       - name: Install and import them
         run: >-
           uv run tools/try_wheels.py wheels
-          --import kivy_vulkan --import skia --import kivy_vk_skia.canvas
+          --import kivy_vk --import skia --import kivy_vk_skia.canvas
 
   index:
     name: Index
