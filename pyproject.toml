@@ -6,7 +6,7 @@ dependencies = [
     "kivent",
     "kivy>=2.3.1",
     "kivy-vk-skia",
-    "kivy-vulkan",
+    "kivy-vk",
 ]
 
 [project.scripts]
@@ -41,9 +41,6 @@ output = "src/zelda_vk/shaders/stage.spv"
 target = "graphics"
 
 [tool.uv.sources]
-kivy-vulkan = { path = "../kivy-vulkan" }
-kivy-vk-skia = { path = "../kivy-vk-skia" }
-kivent = { path = "../kivent" }
 #kivent-core = { path = "kivent/modules/core", editable = false }
 
 [dependency-groups]
@@ -56,13 +53,17 @@ dev = [
 [tool.uv]
 index-strategy = "unsafe-best-match"
 find-links = ["./wheelhouse"]
+# `uv sync` does not read [tool.uv.pip]: the index of this game's wheels is
+# named here as well.
+extra-index-url = ["https://kivy-school.github.io/zelda-vk/simple"]
 # A shader that changed is compiled again by the next `uv run` or `uv sync`.
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/shaders/*.py" }]
 
 [tool.uv.pip]
 extra-index-url = [
     "https://pypi-index.psychowaspx.workers.dev/simple",
-    "https://pypi.anaconda.org/kivyschool/simple"
+    "https://pypi.anaconda.org/kivyschool/simple",
+    "https://kivy-school.github.io/zelda-vk/simple"
 ]
 find-links = ["./wheelhouse"]
 

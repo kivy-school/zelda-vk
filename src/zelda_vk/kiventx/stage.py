@@ -8,13 +8,13 @@ import skia
 from kivent_core.systems.gamesystem import GameSystem
 from kivy.resources import resource_find
 from kivy_vk_skia import SkiaPyCanvas
-from kivy_vulkan.graphics.vk_instructions import (
+from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
     from kivent_core.systems.position_systems import PositionComponent2D
-    from kivy_vulkan.graphics.vk_instructions import ShaderBuffer
+    from kivy_vk.graphics.vk_instructions import ShaderBuffer
 
 # Where the sheet is put: far from anything the camera shows.
 AWAY: float = -1.0e5

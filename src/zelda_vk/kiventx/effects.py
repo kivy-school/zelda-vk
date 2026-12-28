@@ -6,12 +6,12 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple
 
 from kivent_core.systems.gamesystem import GameSystem
 from kivy.resources import resource_find
-from kivy_vulkan.graphics.vk_instructions import (
+from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
-    from kivy_vulkan.graphics.vk_instructions import ShaderBuffer
+    from kivy_vk.graphics.vk_instructions import ShaderBuffer
 
 # The kinds the shader draws: leaves that burst out, a ring of light on
 # the ground, stars that rise, a flame, leaves that whirl inward,

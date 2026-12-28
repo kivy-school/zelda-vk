@@ -6,7 +6,7 @@
 # game gets them, and imports what is named: once for each Python the folder
 # has wheels for::
 #
-#     uv run tools/try_wheels.py wheels --import kivy_vulkan --import skia
+#     uv run tools/try_wheels.py wheels --import kivy_vk --import skia
 #
 # The folder goes before PyPI: a project it has is taken from it. What its
 # wheels need and it does not have comes from PyPI. Wheels for another
@@ -83,9 +83,13 @@ def attempt(
     home = work / python
     run([uv, 'venv', '--python', python, str(home)], env)
     inside = home / PYTHONS.get(sys.platform, PYTHONS[''])
+    # A wheel keeps its name from one build to the next, and uv keeps what
+    # it has installed under that name: the wheels of the folder are read
+    # again, or those of an earlier build are what is tried.
+    fresh = [part for name in names for part in ('--refresh-package', name)]
     run([
         uv, 'pip', 'install', '--python', str(inside),
-        '--find-links', str(folder), *names], env)
+        '--find-links', str(folder), *fresh, *names], env)
     if modules:
         run([str(inside), '-c', 'import ' + ', '.join(modules)], env)
 

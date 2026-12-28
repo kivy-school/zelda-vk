@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-import kivy_vulkan  # noqa: F401
+import kivy_vk  # noqa: F401
 
 from kivy.resources import resource_add_path, resource_find
 

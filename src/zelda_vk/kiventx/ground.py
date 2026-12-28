@@ -6,14 +6,14 @@ from typing import TYPE_CHECKING, ClassVar
 from kivent_core.systems.gamesystem import GameSystem
 from kivy.resources import resource_find
 from kivy_vk_skia import SkiaPyCanvas
-from kivy_vulkan.graphics.vk_instructions import (
+from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
 from .stage import AWAY
 
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
-    from kivy_vulkan.graphics.vk_instructions import ShaderBuffer
+    from kivy_vk.graphics.vk_instructions import ShaderBuffer
 
     from ..art.terrain import Box, Terrain
 
