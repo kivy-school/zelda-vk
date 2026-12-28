@@ -40,10 +40,18 @@ source = "src/zelda_vk/shaders/stage.py"
 output = "src/zelda_vk/shaders/stage.spv"
 target = "graphics"
 
+# The wheels PyPI does not have, built by the "Wheel index" action of this
+# repository. Kivy is one of them: PyPI's is without what kivy-vk registers
+# itself with.
+[[tool.uv.index]]
+name = "zelda-vk"
+url = "https://kivy-school.github.io/zelda-vk/simple"
+
 [tool.uv.sources]
-kivy-vk = { path = "../kivy-vk" }
-kivy-vk-skia = { path = "../kivy-vk-skia" }
-kivent = { path = "../kivent" }
+kivy = { index = "zelda-vk" }
+kivy-vk = { index = "zelda-vk" }
+kivy-vk-skia = { index = "zelda-vk" }
+kivent = { index = "zelda-vk" }
 #kivent-core = { path = "kivent/modules/core", editable = false }
 
 [dependency-groups]
@@ -55,7 +63,6 @@ dev = [
 
 [tool.uv]
 index-strategy = "unsafe-best-match"
-find-links = ["./wheelhouse"]
 # A shader that changed is compiled again by the next `uv run` or `uv sync`.
 cache-keys = [{ file = "pyproject.toml" }, { file = "src/**/shaders/*.py" }]
 
