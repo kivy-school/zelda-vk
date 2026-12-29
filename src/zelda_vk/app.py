@@ -5,10 +5,11 @@ from pathlib import Path
 
 from kivy.config import Config
 
-# Every refresh of the display is a frame, whatever its rate: Kivy's own
-# limit of 60 a second would have a faster display's others go by. Kivy's
-# clock reads this when it is made, which importing kivy_vk does.
-Config.set("graphics", "maxfps", "0")
+# Sixty frames a second. The GPU of a 120 Hz iPad needs longer than one of
+# its refreshes for a frame of this game, and every second refresh is what
+# it then holds steadily; "0" makes every refresh a frame. Kivy's clock reads
+# this when it is made, which importing kivy_vk does.
+Config.set("graphics", "maxfps", "60")
 
 import kivy_vk  # noqa: F401
 
