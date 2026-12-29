@@ -61,9 +61,11 @@
     Slot:
         icon: root.weapon_icon
         pos: dp(10), dp(10)
+        on_press: if root.controls: root.controls.tap('weapon')
     Slot:
         icon: root.spell_icon
         pos: dp(90), dp(10)
+        on_press: if root.controls: root.controls.tap('spell')
     Label:
         text: str(int(root.exp))
         bold: True
@@ -84,6 +86,33 @@
             Line:
                 rectangle: self.x, self.y, self.width, self.height
                 width: dp(1.5)
+
+<PadButton>:
+    size_hint: None, None
+
+<GamePad>:
+    # A finger starts the stick anywhere on the left of the screen.
+    Stick:
+        controls: root.controls
+        size_hint: .45, 1
+        pos: root.pos
+        radius: dp(62)
+        home: self.x + dp(125), self.y + dp(200)
+    PadButton:
+        controls: root.controls
+        action: 'attack'
+        size: dp(104), dp(104)
+        center: root.right - dp(85), root.y + dp(150)
+    PadButton:
+        controls: root.controls
+        action: 'magic'
+        size: dp(80), dp(80)
+        center: root.right - dp(190), root.y + dp(95)
+    PadButton:
+        controls: root.controls
+        action: 'menu'
+        size: dp(52), dp(52)
+        center: root.right - dp(40), root.top - dp(72)
 
 <UpgradePanel>:
     orientation: 'vertical'

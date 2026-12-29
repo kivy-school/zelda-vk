@@ -25,14 +25,15 @@ from kivy.factory import Factory
 from kivy.lang import Builder
 from kivy.properties import ObjectProperty, StringProperty
 from kivy.uix.widget import Widget
+from kivy.utils import platform
 
 from .kiventx.effects import Effects
 from .kiventx.ground import Ground
 from .kiventx.input import Controls
 from .kiventx.stage import Stage
 from .level import Level
-from .settings import KEYS, WATER_COLOR
-from .ui import DebugPanel, Hud, Slot, UpgradeMenu  # noqa: F401
+from .settings import KEYS, TOUCH, WATER_COLOR
+from .ui import DebugPanel, GamePad, Hud, Slot, UpgradeMenu  # noqa: F401
 
 # The layers, from the one drawn first to the one drawn last. `ground` is
 # a shader over masks Skia drew; `stage` is what stands on the map, drawn
@@ -89,6 +90,13 @@ class Game(Widget):
         # The game moves things, then they are drawn.
         gameworld.system_manager.update_order = [*RUNNING, *LAYERS]
         self.controls: Controls = Controls(KEYS, self.on_action)
+        self.hud.controls = self.controls
+        if platform in TOUCH:
+            # Under everything else of the screen: what is over it is
+            # touched first.
+            screen = self.hud.parent
+            screen.add_widget(
+                GamePad(controls=self.controls), index=len(screen.children))
         self.level = Level(self)
         gameworld.system_manager["logic"].target = self.level.update
         self.menu.bind(on_buy=self.on_buy)

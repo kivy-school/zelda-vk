@@ -43,6 +43,9 @@ KEYS: dict[int, str] = {
     271: "confirm",
 }
 
+# Where there are no keys: the screen has a pad there.
+TOUCH: tuple[str, ...] = ("ios", "android")
+
 FACINGS: tuple[str, ...] = ("down", "up", "left", "right")
 
 # The part of a sprite that is solid: how far in from its left and right
