@@ -66,6 +66,9 @@ extra-index-url = [
     "https://kivy-school.github.io/zelda-vk/simple"
 ]
 find-links = ["./wheelhouse"]
+# A numpy release without a wheel for a phone is passed over for the newest
+# one that has it, where it would otherwise be built for this machine.
+only-binary = ["numpy"]
 
 #### kivy-school configuration ####
 
