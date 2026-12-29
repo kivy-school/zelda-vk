@@ -3,6 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
+from kivy.config import Config
+
+# Every refresh of the display is a frame, whatever its rate: Kivy's own
+# limit of 60 a second would have a faster display's others go by. Kivy's
+# clock reads this when it is made, which importing kivy_vk does.
+Config.set("graphics", "maxfps", "0")
+
 import kivy_vk  # noqa: F401
 
 from kivy.resources import resource_add_path, resource_find
@@ -10,8 +17,6 @@ from kivy.resources import resource_add_path, resource_find
 # The package folder holds app.kv and assets/. Kivy looks files up from it,
 # so the app runs from whatever folder it is started in.
 resource_add_path(str(Path(__file__).resolve().parent))
-
-from kivy.config import Config
 
 #Config.set("graphics", "fullscreen", "auto")
 # Config.set("graphics", "width", "1280")
