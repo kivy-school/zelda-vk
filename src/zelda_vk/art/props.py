@@ -75,6 +75,11 @@ class PropArt:
         for part in self.parts:
             part.draw(canvas)
 
+    def relief(self, canvas: skia.Canvas) -> None:
+        # How its bodies lean, where `draw()` puts their colours.
+        for part in self.parts:
+            part.relief(canvas)
+
     def _shadow(self, canvas: skia.Canvas, width: float, height: float,
                 y: float = -2.0) -> None:
         canvas.save()
@@ -485,6 +490,18 @@ class Flower(Tuft):
             self.petal.draw(canvas)
             canvas.restore()
         self.eye.draw(canvas)
+        canvas.restore()
+
+    def relief(self, canvas: skia.Canvas) -> None:
+        super().relief(canvas)
+        canvas.save()
+        canvas.translate(0.0, -40.0)
+        for index in range(6):
+            canvas.save()
+            canvas.rotate(index * 60.0 + 30.0)
+            self.petal.relief(canvas)
+            canvas.restore()
+        self.eye.relief(canvas)
         canvas.restore()
 
 

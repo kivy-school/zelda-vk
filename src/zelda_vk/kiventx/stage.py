@@ -21,6 +21,8 @@ AWAY: float = -1.0e5
 
 _HEIGHT = attrgetter("height")
 _FOOT = attrgetter("foot")
+# The cell of a picture there is none of.
+_NONE: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
 class Picture:
@@ -32,6 +34,9 @@ class Picture:
     # A class of its own draws in `paint()`. Whoever changes what it shows
     # calls `redraw()`: it is drawn again when it is next seen, and not
     # otherwise.
+    #
+    # What has a body gives a second picture as its `relief`, of how it
+    # leans: the light falls on its colours by that.
 
     def __init__(self, width: float, height: float, origin_x: float,
                  origin_y: float) -> None:
@@ -44,8 +49,9 @@ class Picture:
         # Where it is on the sheet: in units, and as parts of the whole.
         self.left: float = 0.0
         self.top: float = 0.0
-        self.cell: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+        self.cell: tuple[float, float, float, float] = _NONE
         self.stale: bool = True
+        self.relief: Picture | None = None
 
     def redraw(self) -> None:
         self.stale = True
@@ -70,6 +76,8 @@ class Sheet(SkiaPyCanvas):
 
     def add(self, picture: Picture) -> None:
         self.pictures.append(picture)
+        if picture.relief is not None:
+            self.pictures.append(picture.relief)
 
     def lay_out(self) -> None:
         # Every picture gets its place, in rows, the tallest first. To be
@@ -119,6 +127,9 @@ class Sheet(SkiaPyCanvas):
         picture.paint(canvas)
         canvas.restore()
         picture.stale = False
+        relief = picture.relief
+        if relief is not None and relief.stale:
+            self.draw(relief)
 
 
 class Stand:
@@ -126,7 +137,7 @@ class Stand:
     # (0, 0) where the entity is. `drop` is how far below that it stands
     # on the ground: what stands lower is drawn over what stands higher.
     # KivEnt sets `picture` and what else the entity was made with.
-    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f")
+    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f")
 
     __slots__ = ("_id", "drop", "entity_id", "foot", "hidden", "picture",
                  "position", "x", "y")
@@ -146,16 +157,17 @@ class Stand:
 
     def pack(self, buffer: ShaderBuffer) -> None:
         picture = self.picture
+        relief = picture.relief
         buffer.pack(
             self.PACKED, self.x, self.y, picture.width, picture.height,
-            *picture.cell)
+            *picture.cell, *(_NONE if relief is None else relief.cell))
 
 
 class Scene:
     # The input of the stage's shader: what the camera shows of the world,
     # how large the sheet is in pixels, and the stands that are in sight,
     # from the back to the front.
-    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 4f")
+    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f")
 
     def __init__(self) -> None:
         self.left: float = 0.0
@@ -172,12 +184,12 @@ class Scene:
     def pack(self, buffer: ShaderBuffer) -> None:
         buffer.pack(
             self.HEAD, self.left, self.bottom, self.width, self.height,
-            self.sheet_width, self.sheet_height, 0.0, 0.0)
+            self.sheet_width, self.sheet_height, 0.0, 0.0, *_NONE)
         for stand in self.shown:
             stand.pack(buffer)
         if not self.shown:
             # A list of nothing is no list: one that takes up no room.
-            buffer.pack(self.HEAD, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+            buffer.pack(self.HEAD, *_NONE, *_NONE, *_NONE)
 
 
 class Stage(GameSystem):

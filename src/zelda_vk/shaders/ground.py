@@ -1,4 +1,5 @@
 from pyspirv import *  # type: ignore
+from light import lighted  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
@@ -26,10 +27,6 @@ HIGH = 9.0
 WORN = 5.0
 # In how many steps the eye's line is followed into those heights at most.
 STEPS = 16.0
-# Towards the light, 1 long: from up and to the left, and from above.
-SUN = float3(-0.45, 0.45, 0.771)
-# What is left of white in the shade: some of its red and green go.
-COOL = float3(0.8, 0.87, 0.98)
 
 SEA = float3(0.31, 0.69, 0.91)
 DEEP = float3(0.25, 0.62, 0.88)
@@ -349,17 +346,6 @@ def slope(masks: Texture, ground: Ground, at: float2, soil: float3,
     return rise + float2(
         detail(at + float2(1.0, 0.0), soil, snow) - here,
         detail(at + float2(0.0, 1.0), soil, snow) - here)
-
-
-def lighted(color: float3, rise: float2) -> float3:
-    # The colour of ground that rises by `rise`. Flat ground keeps its
-    # own; what leans away from the light is deeper and a little cooler,
-    # what leans towards it paler.
-    reach = dot(normalize(float3(-rise, 1.0)), SUN) / SUN.z
-    dim = clamp(1.0 - reach, 0.0, 1.0)
-    glow = clamp(reach - 1.0, 0.0, 0.3)
-    return pow(color, 1.0 + 0.9 * dim - 1.4 * glow) * mix(
-        float3(1.0), COOL, dim)
 
 
 def cliff(spot: float2, wall: float4, soft: float) -> float3:

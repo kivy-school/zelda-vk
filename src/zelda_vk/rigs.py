@@ -20,9 +20,23 @@ class PropPicture(Picture):
         side, up, down = art.SIZE
         super().__init__(2.0 * side, up + down, side, up)
         self.art: PropArt = art
+        self.relief = PropRelief(art)
 
     def paint(self, canvas: skia.Canvas) -> None:
         self.art.draw(canvas)
+
+
+class PropRelief(Picture):
+    # How the bodies of such a thing lean, for the light: as large as its
+    # picture, and beside it on the sheet.
+
+    def __init__(self, art: PropArt) -> None:
+        side, up, down = art.SIZE
+        super().__init__(2.0 * side, up + down, side, up)
+        self.art: PropArt = art
+
+    def paint(self, canvas: skia.Canvas) -> None:
+        self.art.relief(canvas)
 
 
 class HeroRig(Picture):

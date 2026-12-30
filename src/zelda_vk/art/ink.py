@@ -169,6 +169,42 @@ def union(path: skia.Path, other: skia.Path) -> skia.Path:
     return skia.Op(path, other, skia.PathOp.kUnion_PathOp)
 
 
+# How a body leans, as a picture: red is how much it rises to the right,
+# green how much up the picture, a half of either is flat. The body is a
+# shape with an edge `soft` wide, as a blur gives it; how much that rises
+# between `soft` to one side and `soft` to the other is drawn, as the one
+# added and the other taken away.
+_LEVEL: skia.Paint = skia.Paint(
+    Color=0xFF808000, AntiAlias=True, BlendMode=skia.BlendMode.kSrc)
+_RED: int = 0xFF800000
+_GREEN: int = 0xFF008000
+# The softest edge a body has, however large it is.
+SOFTEST: float = 20.0
+
+Leans = tuple[skia.Paint, skia.Paint, skia.Paint, skia.Paint]
+_leans: dict[float, Leans] = {}
+
+
+def _lean(color: int, mode: skia.BlendMode, soft: float) -> skia.Paint:
+    return skia.Paint(
+        Color=color, AntiAlias=True, BlendMode=mode,
+        MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, soft))
+
+
+def leans(soft: float) -> Leans:
+    # What draws a lean with an edge that soft: more to the right, less to
+    # the left, more upwards, less downwards. One of each for all the
+    # bodies of that edge.
+    found = _leans.get(soft)
+    if found is None:
+        found = _leans[soft] = (
+            _lean(_RED, skia.BlendMode.kPlus, soft),
+            _lean(_RED, skia.BlendMode.kDifference, soft),
+            _lean(_GREEN, skia.BlendMode.kPlus, soft),
+            _lean(_GREEN, skia.BlendMode.kDifference, soft))
+    return found
+
+
 class Shape:
     # A path with what fills it and what lines it.
     __slots__ = ("fill", "outline", "path")
@@ -183,6 +219,10 @@ class Shape:
         canvas.drawPath(self.path, self.fill)
         if self.outline is not None:
             canvas.drawPath(self.path, self.outline)
+
+    def relief(self, canvas: skia.Canvas) -> None:
+        # It has no body: what it is drawn on leans as before.
+        pass
 
 
 def stroke(points: Points, width: float, color: int) -> Shape:
@@ -200,8 +240,8 @@ class Form:
     # `lit` wide, dark on the side that is turned away from it, `shade`
     # wide, and lined `width` thick in its own dark. The lit and the dark
     # part are cut out of the shape once, when it is made.
-    __slots__ = ("base", "dark", "dark_path", "light", "light_path",
-                 "outline", "path")
+    __slots__ = ("base", "dark", "dark_path", "leans", "light", "light_path",
+                 "outline", "path", "soft")
 
     def __init__(self, path: skia.Path, tone: Tone, lit: float = 1.2,
                  shade: float = 2.2, width: float = 1.1) -> None:
@@ -215,6 +255,12 @@ class Form:
             cut(path, moved(path, -shade, -shade * 0.7)) if shade else None)
         self.outline: skia.Paint | None = (
             line(width, tone[3]) if width else None)
+        # Round as far in from its edge as it is large.
+        bounds = path.getBounds()
+        self.soft: float = min(max(round(
+            0.22 * min(bounds.width(), bounds.height()) * 2.0) / 2.0, 1.5),
+            SOFTEST)
+        self.leans: Leans = leans(self.soft)
 
     def draw(self, canvas: skia.Canvas) -> None:
         canvas.drawPath(self.path, self.base)
@@ -224,3 +270,22 @@ class Form:
             canvas.drawPath(self.light_path, self.light)
         if self.outline is not None:
             canvas.drawPath(self.path, self.outline)
+
+    def relief(self, canvas: skia.Canvas) -> None:
+        # How its body leans, over how what is behind it does. The shape
+        # is moved along the picture's own sides, however the canvas is
+        # turned.
+        path = self.path
+        right, left, up, down = self.leans
+        matrix = canvas.getTotalMatrix()
+        by = matrix.mapRadius(self.soft)
+        canvas.save()
+        canvas.clipPath(path, skia.ClipOp.kIntersect, True)
+        canvas.drawPaint(_LEVEL)
+        for paint, x, y in ((right, -by, 0.0), (left, by, 0.0),
+                            (up, 0.0, by), (down, 0.0, -by)):
+            canvas.resetMatrix()
+            canvas.translate(x, y)
+            canvas.concat(matrix)
+            canvas.drawPath(path, paint)
+        canvas.restore()
