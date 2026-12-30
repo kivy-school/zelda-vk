@@ -20,6 +20,16 @@ GROW = 0.3
 LIGHT = 6.0
 # How tall the side of the land is, seen above the water.
 BANK = 20.0
+# How high a dune stands over the ground, and how deep the path is worn
+# into it.
+HIGH = 9.0
+WORN = 5.0
+# In how many steps the eye's line is followed into those heights at most.
+STEPS = 16.0
+# Towards the light, 1 long: from up and to the left, and from above.
+SUN = float3(-0.45, 0.45, 0.771)
+# What is left of white in the shade: some of its red and green go.
+COOL = float3(0.8, 0.87, 0.98)
 
 SEA = float3(0.31, 0.69, 0.91)
 DEEP = float3(0.25, 0.62, 0.88)
@@ -127,9 +137,9 @@ def edge(value: float, soft: float) -> float:
     return smoothstep(0.5 - soft, 0.5 + soft, value)
 
 
-def rim(value: float, soft: float) -> float:
+def rim(value: float, soft: float, wide: float = RIM) -> float:
     # 1 on the line round a mask.
-    return 1.0 - smoothstep(RIM, RIM + soft * 2.0, abs(value - 0.5))
+    return 1.0 - smoothstep(wide, wide + soft * 2.0, abs(value - 0.5))
 
 
 def within(spot: float2, box: float4, soft: float) -> float:
@@ -207,38 +217,149 @@ def meadow(spot: float2) -> float3:
     return mix(color, MEADOW_BLADE, blades(spot))
 
 
-def beach(spot: float2) -> float3:
-    color = mix(SAND, SAND_LIGHT, smoothstep(
-        0.56, 0.58, patches(spot * 0.0048 + 9.0)))
-    # Where the wind left ripples.
+def ripples(spot: float2) -> float2:
+    # Where the wind left ripples in sand. x: how far along from one to
+    # the next, from 0 to 1, their lines at a half. y: how much of them
+    # there is here.
     wave = spot.y + 8.0 * sin(spot.x * 0.031 + noise(spot * 0.011) * 5.0)
-    ripple = 1.0 - smoothstep(0.04, 0.09, abs(fract(wave / 24.0) - 0.5))
-    return mix(color, SAND_DARK, ripple * smoothstep(
+    return float2(fract(wave / 24.0), smoothstep(
         0.52, 0.6, noise(spot * 0.0052 + 60.0)))
+
+
+def rippled(color: float3, dark: float3, spot: float2) -> float3:
+    wind = ripples(spot)
+    return mix(color, dark, wind.y * (
+        1.0 - smoothstep(0.04, 0.09, abs(wind.x - 0.5))))
+
+
+def beach(spot: float2) -> float3:
+    return rippled(mix(SAND, SAND_LIGHT, smoothstep(
+        0.56, 0.58, patches(spot * 0.0048 + 9.0))), SAND_DARK, spot)
 
 
 def snowfield(spot: float2) -> float3:
     color = mix(SNOW, SNOW_DARK, smoothstep(
         0.57, 0.59, patches(spot * 0.0058 + 80.0)) * 0.55)
-    # Drifts of deep snow: white, their lower right in shade.
-    drift = smoothstep(0.5, 0.52, patches(spot * 0.0034 + 120.0))
-    shade = 1.0 - smoothstep(0.5, 0.52, patches(
-        (spot + float2(LIGHT, -LIGHT) * 1.4) * 0.0034 + 120.0))
-    color = mix(color, SNOW_LIGHT, drift)
-    return mix(color, SNOW_DARK, drift * shade)
+    # Drifts of deep snow: white.
+    return mix(color, SNOW_LIGHT, smoothstep(
+        0.5, 0.52, patches(spot * 0.0034 + 120.0)))
+
+
+def pebble(spot: float2) -> float:
+    # How far from the middle of a pebble: one lies here and there.
+    size = 34.0
+    cell = floor(spot / size)
+    local = (fract(spot / size) - 0.5) * size
+    local -= float2(rand(cell + 1.7) - 0.5, rand(cell + 6.2) - 0.5) * 18.0
+    return length(local * float2(1.0, 1.4)) + 99.0 * step(rand(cell), 0.55)
 
 
 def trail(spot: float2) -> float3:
     color = mix(DIRT, DIRT_LIGHT, smoothstep(
         0.55, 0.58, patches(spot * 0.011 + 40.0)))
-    # Pebbles.
-    size = 34.0
-    cell = floor(spot / size)
-    local = (fract(spot / size) - 0.5) * size
-    local -= float2(rand(cell + 1.7) - 0.5, rand(cell + 6.2) - 0.5) * 18.0
-    far = length(local * float2(1.0, 1.4))
-    stone = (1.0 - smoothstep(2.2, 3.0, far)) * step(0.55, rand(cell))
-    return mix(color, DIRT_DARK, stone)
+    return mix(color, DIRT_DARK, 1.0 - smoothstep(2.2, 3.0, pebble(spot)))
+
+
+# Heights. The ground is flat where things stand on it; a dune stands over
+# that and the path is worn into it. The camera looks down on the map from
+# the south, so what is higher shows further up the screen: a pixel shows
+# what the eye's line meets when it is followed north and down. Light
+# falls on the ground by how it leans there.
+
+# Between which values of its mask a dune rises from its foot to its top,
+# and the path falls from its edge to its bed.
+FOOT = 0.5
+CREST = 0.95
+BRINK = 0.4
+BED = 0.64
+
+
+def lay(soil: float3) -> float:
+    # How high the ground lies, from the second mask: over it in a dune,
+    # under it in the path.
+    return (HIGH * smoothstep(FOOT, CREST, soil.b)
+            - WORN * smoothstep(BRINK, BED, soil.r))
+
+
+def steep(low: float, high: float, value: float) -> float:
+    # How fast smoothstep(low, high, value) rises with its value.
+    part = clamp((value - low) / (high - low), 0.0, 1.0)
+    return 6.0 * part * (1.0 - part) / (high - low)
+
+
+def sunk(masks: Texture, ground: Ground, spot: float2, unit: float) -> float2:
+    # Where on the map the eye's line through `spot` meets the ground: two
+    # steps for every pixel it crosses, and between the last step over the
+    # ground and the first one under it.
+    low = second(masks, ground, spot - float2(0.0, HIGH))
+    high = second(masks, ground, spot + float2(0.0, WORN))
+    near = second(masks, ground, spot)
+    if (max(low.b, max(near.b, high.b)) < FOOT
+            and max(low.r, max(near.r, high.r)) < BRINK):
+        return spot
+    reach = HIGH + WORN
+    count = clamp(ceil(2.0 * reach / unit), 2.0, STEPS)
+    pace = reach / count
+    at = spot - float2(0.0, HIGH)
+    line = HIGH
+    surface = lay(low)
+    over = line - surface
+    for walked in range(32):
+        if line <= surface or float(walked) >= count:
+            break
+        over = line - surface
+        at.y += pace
+        line -= pace
+        surface = lay(second(masks, ground, at))
+    under = surface - line
+    at.y -= clamp(under / max(under + over, 1e-6), 0.0, 1.0) * pace
+    return at
+
+
+def detail(at: float2, soil: float3, snow: float) -> float:
+    # How high the small things stand on the ground: the ripples of the
+    # sand, the pebbles of the path, the drifts of the snow.
+    path = smoothstep(BRINK, BED, soil.r)
+    sand = smoothstep(0.3, 0.7, soil.g + GROW) * (1.0 - snow) * (1.0 - path)
+    high = 0.0
+    if sand > 0.0:
+        wind = ripples(at)
+        high += sand * wind.y * 0.9 * cos(wind.x * 6.2832)
+    if path > 0.0:
+        high += path * 1.7 * (1.0 - smoothstep(0.0, 3.4, pebble(at)))
+    if snow > 0.0:
+        high += snow * 7.0 * smoothstep(
+            0.47, 0.53, patches(at * 0.0034 + 120.0))
+    return high
+
+
+def slope(masks: Texture, ground: Ground, at: float2, soil: float3,
+          snow: float) -> float2:
+    # How much the ground rises to the east and to the north there. How
+    # the masks change is asked a unit of theirs apart, so that their
+    # grain does not show; the small things, close by.
+    wide = 3.0
+    across = (second(masks, ground, at + float2(wide, 0.0))
+              - second(masks, ground, at - float2(wide, 0.0))) / (2.0 * wide)
+    up = (second(masks, ground, at + float2(0.0, wide))
+          - second(masks, ground, at - float2(0.0, wide))) / (2.0 * wide)
+    rise = (float2(across.b, up.b) * (HIGH * steep(FOOT, CREST, soil.b))
+            - float2(across.r, up.r) * (WORN * steep(BRINK, BED, soil.r)))
+    here = detail(at, soil, snow)
+    return rise + float2(
+        detail(at + float2(1.0, 0.0), soil, snow) - here,
+        detail(at + float2(0.0, 1.0), soil, snow) - here)
+
+
+def lighted(color: float3, rise: float2) -> float3:
+    # The colour of ground that rises by `rise`. Flat ground keeps its
+    # own; what leans away from the light is deeper and a little cooler,
+    # what leans towards it paler.
+    reach = dot(normalize(float3(-rise, 1.0)), SUN) / SUN.z
+    dim = clamp(1.0 - reach, 0.0, 1.0)
+    glow = clamp(reach - 1.0, 0.0, 0.3)
+    return pow(color, 1.0 + 0.9 * dim - 1.4 * glow) * mix(
+        float3(1.0), COOL, dim)
 
 
 def cliff(spot: float2, wall: float4, soft: float) -> float3:
@@ -328,49 +449,49 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     side = mix(side, mix(EARTH_LINE, ROCK_LINE, snowy), rim(above.r, soft))
     color = mix(color, side, edge(above.r, soft))
 
-    land = edge(here.r, soft)
-    if here.r > 0.02:
-        soil = second(masks, ground, spot)
-        toward = first(masks, ground, spot + lit)
-        soil_toward = second(masks, ground, spot + lit)
-        soil_away = second(masks, ground, spot - lit)
+    ashore = edge(here.r, soft)
+    # The land is painted where the eye's line meets it.
+    at = sunk(masks, ground, spot, unit)
+    there = first(masks, ground, at)
+    if there.r > 0.02:
+        soil = second(masks, ground, at)
+        toward = first(masks, ground, at + lit)
+        soil_toward = second(masks, ground, at + lit)
 
-        top = meadow(spot)
+        top = meadow(at)
         line = MEADOW_LINE
         light = MEADOW_LIGHT
-        # Sand, and the dunes that rise from it.
+        # Sand, and the dunes that rise from it: their shade lies on it.
         sand = edge(soil.g + GROW, soft)
-        top = mix(top, beach(spot), sand)
+        top = mix(top, beach(at), sand)
         line = mix(line, SAND_LINE, sand)
         light = mix(light, SAND_LIGHT, sand)
-        dune = edge(soil.b, soft)
-        top = mix(top, SAND_DARK, edge(soil_toward.b, soft) * (1.0 - dune) * 0.8)
-        raised = mix(DUNE, DUNE_LIGHT, 1.0 - edge(soil_toward.b, soft))
-        raised = mix(raised, DUNE_DARK, 1.0 - edge(soil_away.b, soft))
-        top = mix(top, raised, dune)
-        top = mix(top, DUNE_LINE, rim(soil.b, soft))
+        dune = edge(soil.b, soft * 0.5)
+        top = mix(top, SAND_DARK, edge(soil_toward.b, soft * 0.5) * (1.0 - dune) * 0.8)
+        top = mix(top, rippled(DUNE, DUNE_DARK, at), dune)
         # Snow, down to where the cliff hides its end.
-        snow = edge(here.b + GROW, soft) * step(
-            ground.wall.y + ground.wall.w * 0.5, spot.y)
-        top = mix(top, snowfield(spot), snow)
+        snow = edge(there.b + GROW, soft) * step(
+            ground.wall.y + ground.wall.w * 0.5, at.y)
+        top = mix(top, snowfield(at), snow)
         line = mix(line, SNOW_LINE, snow)
         light = mix(light, SNOW_LIGHT, snow)
-        # The path, worn into the meadow: its upper left in shade.
-        path = edge(soil.r, soft)
-        worn = mix(trail(spot), DIRT_DARK, 1.0 - edge(soil_toward.r, soft))
-        worn = mix(worn, DIRT_LIGHT, (1.0 - edge(soil_away.r, soft)) * 0.7)
-        top = mix(top, worn, path)
-        top = mix(top, DIRT_LINE, rim(soil.r, soft))
+        # The path, worn into the meadow.
+        brink = soil.r + 0.5 - BRINK + RIM
+        top = mix(top, trail(at), edge(brink, soft))
+        # The light, by how the ground leans.
+        top = lighted(top, slope(masks, ground, at, soil, snow))
+        top = mix(top, DUNE_LINE, rim(soil.b, soft * 0.5, RIM * 0.5))
+        top = mix(top, DIRT_LINE, rim(brink, soft))
         # The edge of the land that faces the light.
         top = mix(top, light, 1.0 - edge(toward.r, soft))
-        top = mix(top, line, rim(here.r, soft))
-        color = mix(color, top, land)
+        top = mix(top, line, rim(there.r, soft))
+        color = mix(color, top, edge(there.r, soft))
 
     # What was built: the cliff with its stairs, and the bridge.
     reach = unit * 0.75
     # The cliff ends where the land does, and the snow lies over its top.
     walled = within(
-        spot, ground.wall + float4(-8.0, 0.0, 16.0, 10.0), reach) * land
+        spot, ground.wall + float4(-8.0, 0.0, 16.0, 10.0), reach) * ashore
     if walled > 0.0:
         rock = cliff(spot, ground.wall, reach)
         stepped = within(spot, ground.stairs, reach)
