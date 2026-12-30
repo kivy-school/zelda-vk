@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: kivy-vk
+Version: 0.1.0
+Summary: Vulkan provider for Kivy apps: the window, Kivy's OpenGL calls on Vulkan, text and images by Skia, SPIR-V shaders
+License-Expression: MIT
+Requires-Python: >=3.13
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: kivy<2.4,>=2.3.2
+Dynamic: license-file
+
+# kivy-vk
+Vulkan Provider for Kivy Apps
