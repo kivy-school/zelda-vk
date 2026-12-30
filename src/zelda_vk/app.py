@@ -5,10 +5,8 @@ from pathlib import Path
 
 from kivy.config import Config
 
-# Every refresh of the display is a frame, whatever its rate: Kivy's own
-# limit of 60 a second would have a faster display's others go by. Kivy's
-# clock reads this when it is made, which importing kivy_vk does.
-Config.set("graphics", "maxfps", "0")
+# The frame rate is Kivy's own limit, 60 a second. Another one is set here,
+# before kivy_vk is imported: Config.set("graphics", "maxfps", "120").
 
 import kivy_vk  # noqa: F401
 
