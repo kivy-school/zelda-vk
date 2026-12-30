@@ -11,7 +11,7 @@ from light import lighted  # type: ignore
 # of either is flat. The light falls on its colours by that.
 HALF = 0.50196
 # How much it rises where the picture says all it can.
-STEEP = 2.5
+STEEP = 3.6
 
 QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
@@ -20,7 +20,7 @@ QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
 class Stand:
     place: float4   # left, bottom, width, height, in units of the world
     cell: float4    # left, top, width, height of its picture, 0 to 1
-    relief: float4  # the same of the picture of how it leans; no width: it has none
+    relief: float4  # the same of its lean picture; no width: it has none
 
 
 class Seen:

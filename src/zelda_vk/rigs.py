@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .kiventx.stage import Picture
+from .kiventx.stage import Picture, Relief
 
 if TYPE_CHECKING:
     import skia
@@ -20,23 +20,10 @@ class PropPicture(Picture):
         side, up, down = art.SIZE
         super().__init__(2.0 * side, up + down, side, up)
         self.art: PropArt = art
-        self.relief = PropRelief(art)
+        self.relief = Relief(self)
 
-    def paint(self, canvas: skia.Canvas) -> None:
-        self.art.draw(canvas)
-
-
-class PropRelief(Picture):
-    # How the bodies of such a thing lean, for the light: as large as its
-    # picture, and beside it on the sheet.
-
-    def __init__(self, art: PropArt) -> None:
-        side, up, down = art.SIZE
-        super().__init__(2.0 * side, up + down, side, up)
-        self.art: PropArt = art
-
-    def paint(self, canvas: skia.Canvas) -> None:
-        self.art.relief(canvas)
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self.art.draw(canvas, lean)
 
 
 class HeroRig(Picture):
@@ -52,6 +39,7 @@ class HeroRig(Picture):
         self.strike: int = -1
         self.weapon: int = 0
         self.flash: bool = False
+        self.relief = Relief(self)
 
     def pose(self, facing: str, stride: float, strike: float, weapon: int,
              flash: bool) -> None:
@@ -69,9 +57,9 @@ class HeroRig(Picture):
             self.flash = flash
             self.redraw()
 
-    def paint(self, canvas: skia.Canvas) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
         self.art.draw(
-            canvas, self.facing, self.stride / 24.0,
+            canvas, lean, self.facing, self.stride / 24.0,
             self.strike / 40.0 if self.strike >= 0 else -1.0, self.weapon,
             self.flash)
 
@@ -87,6 +75,7 @@ class MonsterRig(Picture):
         self.state: int = 0
         self.phase: int = 0
         self.flash: bool = False
+        self.relief = Relief(self)
 
     def pose(self, state: int, phase: float, flash: bool) -> None:
         phase_step = int(phase * 20.0)
@@ -97,5 +86,6 @@ class MonsterRig(Picture):
             self.flash = flash
             self.redraw()
 
-    def paint(self, canvas: skia.Canvas) -> None:
-        self.art.draw(canvas, self.state, self.phase / 20.0, self.flash)
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self.art.draw(
+            canvas, lean, self.state, self.phase / 20.0, self.flash)

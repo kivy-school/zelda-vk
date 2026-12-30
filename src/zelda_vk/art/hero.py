@@ -3,8 +3,8 @@ from __future__ import annotations
 import skia
 
 from .ink import (
-    Form, Points, Shape, Tone, blob, both, box, curves, cut, flat, glow,
-    grown, line, moved, oval, union, white)
+    Body, Form, Points, Shape, Tone, blob, both, box, curves, cut, flat,
+    glow, grown, line, moved, oval, union, white)
 from .weapons import WeaponArt
 
 ROBE: Tone = (0xFF7FADF7, 0xFF4676DE, 0xFF2E50B0, 0xFF1B2D75)
@@ -14,6 +14,8 @@ HAIR: Tone = (0xFFF3A15E, 0xFFD06A33, 0xFF9E4521, 0xFF5E2613)
 SASH: Tone = (0xFFFFA869, 0xFFEE6C33, 0xFFBE4720, 0xFF702612)
 BOOT: Tone = (0xFFBB8656, 0xFF8F5F3B, 0xFF653D23, 0xFF3A2113)
 DEEP: int = 0xFF172252
+# How deep the hood is where he looks out of it, as a body is round.
+HOLLOW: float = -0.5
 EYE: int = 0xFF2A1D38
 IRIS: int = 0xFF4F86E0
 
@@ -143,6 +145,10 @@ class HeroArt:
         opening = blob(OPENING, (5,))
         belt = blob(BELT, (0, 2, 3, 5))
         self.robe: Form = Form(union(hood, body), ROBE, 1.3, 2.8)
+        # The hood is round over his head, and hollow where he looks out
+        # of it: his face and his hair lie in there.
+        self.cap: Body = Body(hood)
+        self.hollow: Body = Body(opening, HOLLOW)
         self.under: Shape = Shape(
             cut(both(body, moved(hood, 0.6, 2.6)), hood), cast)
         self.hem: Form = Form(
@@ -160,9 +166,10 @@ class HeroArt:
             TRIM, 0.4, 0.5, 0.6)
         self.inside: Shape = Shape(opening, flat(DEEP))
         self.face: Form = Form(
-            both(blob(FACE), opening), SKIN, 0.0, 1.4, 0.0)
+            both(blob(FACE), opening), SKIN, 0.0, 1.4, 0.0, None)
         self.fringe: Form = Form(
-            both(blob(FRINGE, (0, 6, 8, 10)), opening), HAIR, 1.0, 0.0, 0.8)
+            both(blob(FRINGE, (0, 6, 8, 10)), opening), HAIR, 1.0, 0.0, 0.8,
+            None)
         self.shaded: Shape = Shape(
             cut(opening, moved(opening, 1.0, 3.2)), flat(0x4418164A))
         self.mouth: Shape = Shape(
@@ -174,6 +181,7 @@ class HeroArt:
         # Seen from behind.
         back = blob(BACK_HOOD, (11,))
         self.back: Form = Form(union(back, body), ROBE, 1.3, 2.8)
+        self.back_cap: Body = Body(back)
         self.back_under: Shape = Shape(
             cut(both(body, moved(back, 0.6, 2.6)), back), cast)
         self.back_folds: Shape = Shape(curves(
@@ -190,6 +198,7 @@ class HeroArt:
         hood = blob(SIDE_HOOD, (0, 4, 11))
         face = blob(SIDE_FACE)
         self.side: Form = Form(union(hood, body), ROBE, 1.3, 2.8)
+        self.side_cap: Body = Body(hood)
         self.side_under: Shape = Shape(
             cut(both(body, moved(hood, 0.6, 2.6)), hood), cast)
         self.side_hem: Form = Form(
@@ -202,65 +211,70 @@ class HeroArt:
         self.side_rim: Form = Form(
             both(cut(hood, moved(hood, 1.5, 0.0)),
                  box(-14.0, -29.9, 12.0, 23.6)), TRIM, 0.4, 0.0, 0.6)
-        self.side_face: Form = Form(face, SKIN, 0.0, 0.0, 0.9)
+        self.side_face: Form = Form(face, SKIN, 0.0, 0.0, 0.9, None)
         self.side_fringe: Form = Form(
-            blob(SIDE_FRINGE, (3, 5, 7)), HAIR, 1.0, 0.0, 0.8)
+            blob(SIDE_FRINGE, (3, 5, 7)), HAIR, 1.0, 0.0, 0.8, None)
         self.side_shaded: Shape = Shape(
             cut(both(face, moved(hood, -2.6, 1.6)), hood), flat(0x4418164A))
         self.side_mouth: Shape = Shape(
             curves(((-11.6, -10.7), (-10.1, -10.1))), line(0.8, SKIN[3]))
         self.side_boot: Form = Form(blob(SIDE_BOOT), BOOT, 0.9, 1.3)
 
-    def draw(self, canvas: skia.Canvas, facing: str, stride: float,
-             strike: float, weapon: int, flash: bool) -> None:
+    def draw(self, canvas: skia.Canvas, lean: bool, facing: str,
+             stride: float, strike: float, weapon: int, flash: bool) -> None:
         # `stride` is where the walk is in its swing, -1 to 1, and 0 when
         # standing. `strike` is how far an attack or a spell has got, 0 to
         # 1, and below 0 when there is none; `weapon` is which one is
-        # held, below 0 for none. `flash` draws it all white.
+        # held, below 0 for none. `flash` draws it all white. With `lean`
+        # no colours are drawn: for the light, how his bodies lean, and
+        # nothing when he is white: that has no shade.
+        if lean and flash:
+            return
         if flash:
             canvas.saveLayer(None, self.flash)
-        canvas.save()
-        canvas.translate(0.0, 27.4)
-        canvas.scale(1.0, 0.3)
-        canvas.drawCircle(0.0, 0.0, 15.0, self.ground)
-        canvas.restore()
+        if not lean:
+            canvas.save()
+            canvas.translate(0.0, 27.4)
+            canvas.scale(1.0, 0.3)
+            canvas.drawCircle(0.0, 0.0, 15.0, self.ground)
+            canvas.restore()
         canvas.save()
         if facing == "right":
             canvas.scale(-1.0, 1.0)
         if facing in ("left", "right"):
-            self._side(canvas, stride, strike, weapon)
+            self._side(canvas, lean, stride, strike, weapon)
         elif facing == "up":
-            self._back(canvas, stride, strike, weapon)
+            self._back(canvas, lean, stride, strike, weapon)
         else:
-            self._front(canvas, stride, strike, weapon)
+            self._front(canvas, lean, stride, strike, weapon)
         canvas.restore()
         if flash:
             canvas.restore()
 
-    def _put(self, canvas: skia.Canvas, shape: Shape | Form, x: float,
-             y: float, turn: float = 0.0) -> None:
+    def _put(self, canvas: skia.Canvas, lean: bool, shape: Shape | Form,
+             x: float, y: float, turn: float = 0.0) -> None:
         canvas.save()
         canvas.translate(x, y)
         if turn:
             canvas.rotate(turn)
-        shape.draw(canvas)
+        shape.draw(canvas, lean)
         canvas.restore()
 
-    def _arm(self, canvas: skia.Canvas, x: float, y: float,
+    def _arm(self, canvas: skia.Canvas, lean: bool, x: float, y: float,
              turn: float) -> None:
         # An arm that hangs from the shoulder at (x, y).
         canvas.save()
         canvas.translate(x, y)
         canvas.rotate(turn)
         canvas.translate(0.0, ARM)
-        self.hand.draw(canvas)
+        self.hand.draw(canvas, lean)
         canvas.translate(0.0, -ARM)
-        self.sleeve.draw(canvas)
-        self.cuff.draw(canvas)
+        self.sleeve.draw(canvas, lean)
+        self.cuff.draw(canvas, lean)
         canvas.restore()
 
-    def _wield(self, canvas: skia.Canvas, view: str, strike: float,
-               index: int) -> None:
+    def _wield(self, canvas: skia.Canvas, lean: bool, view: str,
+               strike: float, index: int) -> None:
         # The arm that strikes, and what its hand holds. A weapon that is
         # swung goes round with the arm, from the shoulder; one that is
         # pushed goes out with it; with none, a spell lights the hand.
@@ -279,7 +293,7 @@ class HeroArt:
             way = 1.0 if start > end else -1.0
             turn = start + (end - start) * went
             wrist = way * (LAG - (LAG + LEAD) * went)
-            if strike < 0.75:
+            if strike < 0.75 and not lean:
                 # What the blade has gone through, from where it started.
                 radius = ARM + weapon.reach * 0.84
                 first = start + way * LAG * 0.8 + 90.0
@@ -295,26 +309,27 @@ class HeroArt:
             canvas.save()
             canvas.translate(0.0, reach)
             canvas.rotate(180.0 + wrist)
-            weapon.draw(canvas)
+            weapon.draw(canvas, lean)
             canvas.restore()
         canvas.save()
         canvas.scale(1.0, (reach - 1.6) / CUFF)
-        self.sleeve.draw(canvas)
-        self.cuff.draw(canvas)
+        self.sleeve.draw(canvas, lean)
+        self.cuff.draw(canvas, lean)
         canvas.restore()
         canvas.translate(0.0, reach)
         if weapon is None:
-            canvas.save()
-            glow = 5.0 + 7.0 * went
-            canvas.scale(glow, glow)
-            canvas.drawCircle(0.0, 0.0, 1.0, self.spark)
-            canvas.restore()
-            self.hand.draw(canvas)
+            if not lean:
+                canvas.save()
+                glow = 5.0 + 7.0 * went
+                canvas.scale(glow, glow)
+                canvas.drawCircle(0.0, 0.0, 1.0, self.spark)
+                canvas.restore()
+            self.hand.draw(canvas, lean)
         else:
             # Closed around the grip, over it.
             canvas.rotate(wrist)
-            self.fist.draw(canvas)
-            self.knuckles.draw(canvas)
+            self.fist.draw(canvas, lean)
+            self.knuckles.draw(canvas, lean)
         canvas.restore()
 
     def _sway(self, canvas: skia.Canvas, stride: float) -> None:
@@ -324,13 +339,13 @@ class HeroArt:
         canvas.skew(0.045 * stride, 0.0)
         canvas.translate(0.0, 2.0)
 
-    def _tails(self, canvas: skia.Canvas, x: float, y: float,
+    def _tails(self, canvas: skia.Canvas, lean: bool, x: float, y: float,
                stride: float) -> None:
-        self._put(canvas, self.tail, x - 0.6, y, 10.0 + 13.0 * stride)
-        self._put(canvas, self.tail, x + 0.6, y, -12.0 + 9.0 * stride)
-        self._put(canvas, self.knot, x, y)
+        self._put(canvas, lean, self.tail, x - 0.6, y, 10.0 + 13.0 * stride)
+        self._put(canvas, lean, self.tail, x + 0.6, y, -12.0 + 9.0 * stride)
+        self._put(canvas, lean, self.knot, x, y)
 
-    def _eye(self, canvas: skia.Canvas, x: float, y: float,
+    def _eye(self, canvas: skia.Canvas, lean: bool, x: float, y: float,
              side: float) -> None:
         # `side` is 1 for his left eye, which is on the right, and -1 for
         # the other; the light is in the same place in the two of them.
@@ -338,94 +353,98 @@ class HeroArt:
         canvas.translate(x, y)
         canvas.save()
         canvas.scale(side, 1.0)
-        self.eye.draw(canvas)
-        self.iris.draw(canvas)
-        self.lash.draw(canvas)
+        self.eye.draw(canvas, lean)
+        self.iris.draw(canvas, lean)
+        self.lash.draw(canvas, lean)
         canvas.restore()
-        self.glint.draw(canvas)
+        self.glint.draw(canvas, lean)
         canvas.restore()
 
-    def _feet(self, canvas: skia.Canvas, stride: float) -> None:
+    def _feet(self, canvas: skia.Canvas, lean: bool, stride: float) -> None:
         for side in (-1.0, 1.0):
-            self._put(canvas, self.boot, side * 5.2,
+            self._put(canvas, lean, self.boot, side * 5.2,
                       24.5 + 2.2 * stride * side)
 
-    def _front(self, canvas: skia.Canvas, stride: float, strike: float,
-               weapon: int) -> None:
+    def _front(self, canvas: skia.Canvas, lean: bool, stride: float,
+               strike: float, weapon: int) -> None:
         armed = strike >= 0.0
-        self._feet(canvas, -stride)
+        self._feet(canvas, lean, -stride)
         canvas.save()
         self._sway(canvas, stride)
-        self.robe.draw(canvas)
-        self.under.draw(canvas)
-        self.folds.draw(canvas)
-        self.edge.draw(canvas)
-        self.hem.draw(canvas)
-        self.sash.draw(canvas)
-        self._tails(canvas, 6.4, 8.2, stride)
+        self.robe.draw(canvas, lean)
+        self.cap.draw(canvas, lean)
+        self.under.draw(canvas, lean)
+        self.folds.draw(canvas, lean)
+        self.edge.draw(canvas, lean)
+        self.hem.draw(canvas, lean)
+        self.sash.draw(canvas, lean)
+        self._tails(canvas, lean, 6.4, 8.2, stride)
         if not armed:
-            self._arm(canvas, -10.6, -2.6, 10.0 + 9.0 * stride)
-        self._arm(canvas, 10.6, -2.6, -10.0 + 9.0 * stride)
-        self.inside.draw(canvas)
-        self.face.draw(canvas)
-        self.fringe.draw(canvas)
-        self.shaded.draw(canvas)
-        self._eye(canvas, -4.2, -14.0, -1.0)
-        self._eye(canvas, 4.2, -14.0, 1.0)
-        self._put(canvas, self.cheek, -6.3, -11.0)
-        self._put(canvas, self.cheek, 6.3, -11.0)
-        self.mouth.draw(canvas)
-        self.rim.draw(canvas)
-        self.clasp.draw(canvas)
-        self.gem.draw(canvas)
+            self._arm(canvas, lean, -10.6, -2.6, 10.0 + 9.0 * stride)
+        self._arm(canvas, lean, 10.6, -2.6, -10.0 + 9.0 * stride)
+        self.inside.draw(canvas, lean)
+        self.hollow.draw(canvas, lean)
+        self.face.draw(canvas, lean)
+        self.fringe.draw(canvas, lean)
+        self.shaded.draw(canvas, lean)
+        self._eye(canvas, lean, -4.2, -14.0, -1.0)
+        self._eye(canvas, lean, 4.2, -14.0, 1.0)
+        self._put(canvas, lean, self.cheek, -6.3, -11.0)
+        self._put(canvas, lean, self.cheek, 6.3, -11.0)
+        self.mouth.draw(canvas, lean)
+        self.rim.draw(canvas, lean)
+        self.clasp.draw(canvas, lean)
+        self.gem.draw(canvas, lean)
         if armed:
             # Out ahead of him, which is nearer than he is.
-            self._wield(canvas, "front", strike, weapon)
+            self._wield(canvas, lean, "front", strike, weapon)
         canvas.restore()
 
-    def _back(self, canvas: skia.Canvas, stride: float, strike: float,
-              weapon: int) -> None:
+    def _back(self, canvas: skia.Canvas, lean: bool, stride: float,
+              strike: float, weapon: int) -> None:
         armed = strike >= 0.0
-        self._feet(canvas, stride)
+        self._feet(canvas, lean, stride)
         canvas.save()
         self._sway(canvas, -stride)
         if armed:
             # Out ahead of him, which is behind what is seen of him.
-            self._wield(canvas, "back", strike, weapon)
-        self.back.draw(canvas)
-        self.back_under.draw(canvas)
-        self.back_folds.draw(canvas)
-        self.hem.draw(canvas)
-        self.sash.draw(canvas)
-        self._tails(canvas, -6.4, 8.2, -stride)
-        self._arm(canvas, -10.6, -2.6, 10.0 - 9.0 * stride)
+            self._wield(canvas, lean, "back", strike, weapon)
+        self.back.draw(canvas, lean)
+        self.back_cap.draw(canvas, lean)
+        self.back_under.draw(canvas, lean)
+        self.back_folds.draw(canvas, lean)
+        self.hem.draw(canvas, lean)
+        self.sash.draw(canvas, lean)
+        self._tails(canvas, lean, -6.4, 8.2, -stride)
+        self._arm(canvas, lean, -10.6, -2.6, 10.0 - 9.0 * stride)
         if not armed:
-            self._arm(canvas, 10.6, -2.6, -10.0 - 9.0 * stride)
+            self._arm(canvas, lean, 10.6, -2.6, -10.0 - 9.0 * stride)
         canvas.restore()
 
-    def _side(self, canvas: skia.Canvas, stride: float, strike: float,
-              weapon: int) -> None:
+    def _side(self, canvas: skia.Canvas, lean: bool, stride: float,
+              strike: float, weapon: int) -> None:
         for side in (1.0, -1.0):
             reach = 5.6 * stride * side
             lift = 2.0 * max(-stride * side, 0.0)
-            self._put(canvas, self.side_boot, reach - 0.6, 24.6 - lift)
+            self._put(canvas, lean, self.side_boot, reach - 0.6, 24.6 - lift)
         canvas.save()
         canvas.translate(0.0, -1.0 * abs(stride))
-        self.side_face.draw(canvas)
-        self.side_fringe.draw(canvas)
-        self.side.draw(canvas)
-        self.side_shaded.draw(canvas)
-        self.side_rim.draw(canvas)
-        self._eye(canvas, -8.8, -15.2, -1.0)
-        self._put(canvas, self.cheek, -6.6, -12.0)
-        self.side_mouth.draw(canvas)
-        self.side_under.draw(canvas)
-        self.side_folds.draw(canvas)
-        self.side_hem.draw(canvas)
-        self.side_sash.draw(canvas)
-        self._tails(canvas, 1.2, 8.4, stride)
+        self.side_face.draw(canvas, lean)
+        self.side_fringe.draw(canvas, lean)
+        self.side.draw(canvas, lean)
+        self.side_cap.draw(canvas, lean)
+        self.side_shaded.draw(canvas, lean)
+        self.side_rim.draw(canvas, lean)
+        self._eye(canvas, lean, -8.8, -15.2, -1.0)
+        self._put(canvas, lean, self.cheek, -6.6, -12.0)
+        self.side_mouth.draw(canvas, lean)
+        self.side_under.draw(canvas, lean)
+        self.side_folds.draw(canvas, lean)
+        self.side_hem.draw(canvas, lean)
+        self.side_sash.draw(canvas, lean)
+        self._tails(canvas, lean, 1.2, 8.4, stride)
         if strike >= 0.0:
-            self._wield(canvas, "side", strike, weapon)
+            self._wield(canvas, lean, "side", strike, weapon)
         else:
-            self._arm(canvas, 0.8, -2.6, 4.0 - 26.0 * stride)
+            self._arm(canvas, lean, 0.8, -2.6, 4.0 - 26.0 * stride)
         canvas.restore()

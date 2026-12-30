@@ -71,17 +71,15 @@ class PropArt:
         self.ground: skia.Paint = glow(SHADOW, 1.0)
         self.parts: list[Shape | Form] = []
 
-    def draw(self, canvas: skia.Canvas) -> None:
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        # Its colours; with `lean`, for the light, how its bodies lean.
         for part in self.parts:
-            part.draw(canvas)
+            part.draw(canvas, lean)
 
-    def relief(self, canvas: skia.Canvas) -> None:
-        # How its bodies lean, where `draw()` puts their colours.
-        for part in self.parts:
-            part.relief(canvas)
-
-    def _shadow(self, canvas: skia.Canvas, width: float, height: float,
-                y: float = -2.0) -> None:
+    def _shadow(self, canvas: skia.Canvas, lean: bool, width: float,
+                height: float, y: float = -2.0) -> None:
+        if lean:
+            return
         canvas.save()
         canvas.translate(0.0, y)
         canvas.scale(width, height)
@@ -138,9 +136,9 @@ class Tree(PropArt):
                     both(cap, cut(mass, moved(mass, -3.0, -4.5))),
                     flat(SNOW[2])))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 62.0, 13.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 62.0, 13.0)
+        super().draw(canvas, lean)
 
 
 class Oak(PropArt):
@@ -163,9 +161,9 @@ class Oak(PropArt):
                 cut(both(layer, moved(layer, 0.0, -radius_y * 0.9)),
                     moved(layer, 3.0, -radius_y * 0.9 + 4.0)), flat(LEAF[0])))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 64.0, 13.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 64.0, 13.0)
+        super().draw(canvas, lean)
 
 
 class Fir(PropArt):
@@ -194,9 +192,9 @@ class Fir(PropArt):
                     ((half * 0.22, top + 30.0), (half * 0.36, bottom - 12.0))),
                     line(1.4, leaf[2])))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 56.0, 12.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 56.0, 12.0)
+        super().draw(canvas, lean)
 
 
 class Stump(PropArt):
@@ -224,9 +222,9 @@ class Stump(PropArt):
             Shape(oval(0.0, -58.0, 2.4, 1.2), flat(HEART[3])),
         ]
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 62.0, 12.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 62.0, 12.0)
+        super().draw(canvas, lean)
 
 
 class Rock(PropArt):
@@ -263,9 +261,9 @@ class Rock(PropArt):
                 (0, 6, 7, 8)), 0.0, -8.0))
             self.parts.append(Form(cap, SNOW, 4.0, 10.0, 1.6))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 66.0, 13.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 66.0, 13.0)
+        super().draw(canvas, lean)
 
 
 class Pillar(PropArt):
@@ -296,9 +294,9 @@ class Pillar(PropArt):
                 ((2, -90), (6, -78), (2, -66)), ((-10, -52), (-13, -40))),
                 line(1.3, tone[3])))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 34.0, 9.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 34.0, 9.0)
+        super().draw(canvas, lean)
 
 
 class Lantern(PropArt):
@@ -325,9 +323,11 @@ class Lantern(PropArt):
                  1.2),
         ]
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 34.0, 9.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 34.0, 9.0)
+        super().draw(canvas, lean)
+        if lean:
+            return
         canvas.save()
         canvas.translate(0.0, -76.0)
         canvas.scale(26.0, 26.0)
@@ -361,9 +361,9 @@ class Sitter(PropArt):
             Form(oval(0.0, -121.0, 6.0, 4.0), tone, 1.2, 2.2, 1.4),
         ]
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 66.0, 12.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 66.0, 12.0)
+        super().draw(canvas, lean)
 
 
 class Sentinel(PropArt):
@@ -399,9 +399,9 @@ class Sentinel(PropArt):
                  1.2),
         ]
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 62.0, 12.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 62.0, 12.0)
+        super().draw(canvas, lean)
 
 
 class Frog(PropArt):
@@ -434,9 +434,9 @@ class Frog(PropArt):
                  1.2),
         ]
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 66.0, 12.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 66.0, 12.0)
+        super().draw(canvas, lean)
 
 
 def _blade(lean: float, tall: float, wide: float) -> skia.Path:
@@ -465,9 +465,9 @@ class Tuft(PropArt):
                 ((x, -9.0), (x + lean * 0.5, -5.0 - tall * 0.52),
                  (x + lean * 0.94, -5.0 - tall * 0.9))), line(1.0, tone[2])))
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        self._shadow(canvas, 27.0, 7.0, -5.0)
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self._shadow(canvas, lean, 27.0, 7.0, -5.0)
+        super().draw(canvas, lean)
 
 
 class Flower(Tuft):
@@ -480,28 +480,16 @@ class Flower(Tuft):
         self.petal: Form = Form(petal, PETAL, 1.0, 2.6, 1.2)
         self.eye: Form = Form(oval(0, 0, 6.0, 5.6), GOLD, 1.4, 2.6, 1.2)
 
-    def draw(self, canvas: skia.Canvas) -> None:
-        super().draw(canvas)
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        super().draw(canvas, lean)
         canvas.save()
         canvas.translate(0.0, -40.0)
         for index in range(6):
             canvas.save()
             canvas.rotate(index * 60.0 + 30.0)
-            self.petal.draw(canvas)
+            self.petal.draw(canvas, lean)
             canvas.restore()
-        self.eye.draw(canvas)
-        canvas.restore()
-
-    def relief(self, canvas: skia.Canvas) -> None:
-        super().relief(canvas)
-        canvas.save()
-        canvas.translate(0.0, -40.0)
-        for index in range(6):
-            canvas.save()
-            canvas.rotate(index * 60.0 + 30.0)
-            self.petal.relief(canvas)
-            canvas.restore()
-        self.eye.relief(canvas)
+        self.eye.draw(canvas, lean)
         canvas.restore()
 
 

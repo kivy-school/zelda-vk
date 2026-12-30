@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from math import cos, pi, sin
+from math import atan2, cos, pi, sin, tau
 
 import skia
 
@@ -169,39 +169,77 @@ def union(path: skia.Path, other: skia.Path) -> skia.Path:
     return skia.Op(path, other, skia.PathOp.kUnion_PathOp)
 
 
-# How a body leans, as a picture: red is how much it rises to the right,
-# green how much up the picture, a half of either is flat. The body is a
-# shape with an edge `soft` wide, as a blur gives it; how much that rises
-# between `soft` to one side and `soft` to the other is drawn, as the one
-# added and the other taken away.
-_LEVEL: skia.Paint = skia.Paint(
-    Color=0xFF808000, AntiAlias=True, BlendMode=skia.BlendMode.kSrc)
-_RED: int = 0xFF800000
-_GREEN: int = 0xFF008000
-# The softest edge a body has, however large it is.
-SOFTEST: float = 20.0
-
-Leans = tuple[skia.Paint, skia.Paint, skia.Paint, skia.Paint]
-_leans: dict[float, Leans] = {}
+# How a body leans, as a picture, for the light of the stage's shader: red
+# is how much it rises to the right, green how much up the picture, a half
+# of either is flat. A body is round as far in from its sides as it is
+# large, and no further than REACH: its red falls from its left side to
+# its right one, its green rises from its top to its bottom.
+REACH: float = 50.0
+# How much of all the picture can say the lean at a side is: the rest is
+# for a body that is turned.
+_MOST: float = 0.7
+_FLAT: int = 0x80
 
 
-def _lean(color: int, mode: skia.BlendMode, soft: float) -> skia.Paint:
-    return skia.Paint(
-        Color=color, AntiAlias=True, BlendMode=mode,
-        MaskFilter=skia.MaskFilter.MakeBlur(skia.kNormal_BlurStyle, soft))
+def _slope(start: tuple[float, float], end: tuple[float, float], part: float,
+           shift: int, first: float) -> skia.Shader:
+    # The lean between two sides of a body, in the colour `shift` bits up:
+    # `first` at the one, as much the other way at the other, and evenly
+    # less of it to none `part` of the way in.
+    most = round(0x7F * _MOST * first)
+    level = 0xFF000000 | (_FLAT << shift)
+    return skia.GradientShader.MakeLinear(
+        [skia.Point(*start), skia.Point(*end)],
+        [0xFF000000 | ((_FLAT + most) << shift), level, level,
+         0xFF000000 | ((_FLAT - most) << shift)],
+        [0.0, part, 1.0 - part, 1.0])
 
 
-def leans(soft: float) -> Leans:
-    # What draws a lean with an edge that soft: more to the right, less to
-    # the left, more upwards, less downwards. One of each for all the
-    # bodies of that edge.
-    found = _leans.get(soft)
+def _pillow(bounds: skia.Rect, rounded: float) -> skia.Paint:
+    # What draws how a body that fills those bounds leans: all it can at
+    # 1 of `rounded`, flat at 0, and a hollow below that.
+    width = max(bounds.width(), 0.01)
+    height = max(bounds.height(), 0.01)
+    reach = min(0.55 * min(width, height), REACH)
+    return skia.Paint(AntiAlias=True, Shader=skia.Shaders.Blend(
+        skia.BlendMode.kPlus,
+        _slope((bounds.left(), 0.0), (bounds.right(), 0.0),
+               min(reach / width, 0.5), 16, rounded),
+        _slope((0.0, bounds.top()), (0.0, bounds.bottom()),
+               min(reach / height, 0.5), 8, -rounded)))
+
+
+# A body is drawn however the canvas is turned and mirrored, and its lean
+# is told along the picture's own sides: what makes the one of the other,
+# for each of TURNS ways round, and for as many mirrored.
+TURNS: int = 64
+_turns: dict[int, skia.ColorFilter] = {}
+
+
+def turned(canvas: skia.Canvas) -> skia.ColorFilter:
+    matrix = canvas.getTotalMatrix()
+    across = matrix.getScaleX()
+    down = matrix.getSkewY()
+    mirrored = across * matrix.getScaleY() < down * matrix.getSkewX()
+    key = round(atan2(down, across) * TURNS / tau) % TURNS
+    if mirrored:
+        key += TURNS
+    found = _turns.get(key)
     if found is None:
-        found = _leans[soft] = (
-            _lean(_RED, skia.BlendMode.kPlus, soft),
-            _lean(_RED, skia.BlendMode.kDifference, soft),
-            _lean(_GREEN, skia.BlendMode.kPlus, soft),
-            _lean(_GREEN, skia.BlendMode.kDifference, soft))
+        angle = (key % TURNS) * tau / TURNS
+        right = cos(angle)
+        under = sin(angle)
+        # Of the red and the green that are drawn, how much goes to the
+        # red and how much to the green.
+        red = (right, -under) if mirrored else (right, under)
+        green = (-under, -right) if mirrored else (-under, right)
+        flat_at = _FLAT / 0xFF
+        found = _turns[key] = skia.ColorFilters.Matrix([
+            red[0], red[1], 0.0, 0.0, flat_at * (1.0 - red[0] - red[1]),
+            green[0], green[1], 0.0, 0.0,
+            flat_at * (1.0 - green[0] - green[1]),
+            0.0, 0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 0.0, 1.0, 0.0])
     return found
 
 
@@ -215,14 +253,13 @@ class Shape:
         self.fill: skia.Paint = fill
         self.outline: skia.Paint | None = outline
 
-    def draw(self, canvas: skia.Canvas) -> None:
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        if lean:
+            # It has no body: what it is drawn on leans as before.
+            return
         canvas.drawPath(self.path, self.fill)
         if self.outline is not None:
             canvas.drawPath(self.path, self.outline)
-
-    def relief(self, canvas: skia.Canvas) -> None:
-        # It has no body: what it is drawn on leans as before.
-        pass
 
 
 def stroke(points: Points, width: float, color: int) -> Shape:
@@ -240,11 +277,17 @@ class Form:
     # `lit` wide, dark on the side that is turned away from it, `shade`
     # wide, and lined `width` thick in its own dark. The lit and the dark
     # part are cut out of the shape once, when it is made.
-    __slots__ = ("base", "dark", "dark_path", "leans", "light", "light_path",
-                 "outline", "path", "soft")
+    #
+    # `draw()` with `lean` draws no colours: for the light, how its body
+    # leans, over how what is behind it does. `rounded` is how far out it
+    # rounds, and None for what lies in what is behind it, with no body of
+    # its own.
+    __slots__ = ("base", "dark", "dark_path", "lean", "light", "light_path",
+                 "outline", "path")
 
     def __init__(self, path: skia.Path, tone: Tone, lit: float = 1.2,
-                 shade: float = 2.2, width: float = 1.1) -> None:
+                 shade: float = 2.2, width: float = 1.1,
+                 rounded: float | None = 1.0) -> None:
         self.path: skia.Path = path
         self.base: skia.Paint = flat(tone[1])
         self.light: skia.Paint = flat(tone[0])
@@ -255,14 +298,16 @@ class Form:
             cut(path, moved(path, -shade, -shade * 0.7)) if shade else None)
         self.outline: skia.Paint | None = (
             line(width, tone[3]) if width else None)
-        # Round as far in from its edge as it is large.
-        bounds = path.getBounds()
-        self.soft: float = min(max(round(
-            0.22 * min(bounds.width(), bounds.height()) * 2.0) / 2.0, 1.5),
-            SOFTEST)
-        self.leans: Leans = leans(self.soft)
+        self.lean: skia.Paint | None = (
+            None if rounded is None else _pillow(path.getBounds(), rounded))
 
-    def draw(self, canvas: skia.Canvas) -> None:
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        if lean:
+            paint = self.lean
+            if paint is not None:
+                paint.setColorFilter(turned(canvas))
+                canvas.drawPath(self.path, paint)
+            return
         canvas.drawPath(self.path, self.base)
         if self.dark_path is not None:
             canvas.drawPath(self.dark_path, self.dark)
@@ -271,21 +316,19 @@ class Form:
         if self.outline is not None:
             canvas.drawPath(self.path, self.outline)
 
-    def relief(self, canvas: skia.Canvas) -> None:
-        # How its body leans, over how what is behind it does. The shape
-        # is moved along the picture's own sides, however the canvas is
-        # turned.
-        path = self.path
-        right, left, up, down = self.leans
-        matrix = canvas.getTotalMatrix()
-        by = matrix.mapRadius(self.soft)
-        canvas.save()
-        canvas.clipPath(path, skia.ClipOp.kIntersect, True)
-        canvas.drawPaint(_LEVEL)
-        for paint, x, y in ((right, -by, 0.0), (left, by, 0.0),
-                            (up, 0.0, by), (down, 0.0, -by)):
-            canvas.resetMatrix()
-            canvas.translate(x, y)
-            canvas.concat(matrix)
-            canvas.drawPath(path, paint)
-        canvas.restore()
+
+class Body:
+    # A body in what is drawn already, with no colours of its own: for the
+    # light, how that part leans. `rounded` is how far out it rounds, as a
+    # Form's; below 0 it is a hollow.
+    __slots__ = ("lean", "path")
+
+    def __init__(self, path: skia.Path, rounded: float = 1.0) -> None:
+        self.path: skia.Path = path
+        self.lean: skia.Paint = _pillow(path.getBounds(), rounded)
+
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        if lean:
+            paint = self.lean
+            paint.setColorFilter(turned(canvas))
+            canvas.drawPath(self.path, paint)

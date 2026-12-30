@@ -105,9 +105,9 @@ class WeaponArt:
         self.reach: float = _REACH[name]
         self.thrust: bool = name in _THRUST
 
-    def draw(self, canvas: skia.Canvas) -> None:
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
         for part in self.parts:
-            part.draw(canvas)
+            part.draw(canvas, lean)
 
 
 _MAKERS = {

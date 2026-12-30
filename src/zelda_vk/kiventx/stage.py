@@ -35,8 +35,9 @@ class Picture:
     # calls `redraw()`: it is drawn again when it is next seen, and not
     # otherwise.
     #
-    # What has a body gives a second picture as its `relief`, of how it
-    # leans: the light falls on its colours by that.
+    # What has a body has a second picture, its `relief`, of how that
+    # leans: the light falls on its colours by it. Its `paint()` draws the
+    # one or, with `lean`, the other.
 
     def __init__(self, width: float, height: float, origin_x: float,
                  origin_y: float) -> None:
@@ -55,9 +56,23 @@ class Picture:
 
     def redraw(self) -> None:
         self.stale = True
+        if self.relief is not None:
+            self.relief.stale = True
 
-    def paint(self, canvas: skia.Canvas) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
         pass
+
+
+class Relief(Picture):
+    # How the bodies of another picture lean: as large as it, beside it on
+    # the sheet, and drawn by it.
+
+    def __init__(self, of: Picture) -> None:
+        super().__init__(of.width, of.height, of.origin_x, of.origin_y)
+        self.of: Picture = of
+
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self.of.paint(canvas, True)
 
 
 class Sheet(SkiaPyCanvas):
@@ -127,9 +142,6 @@ class Sheet(SkiaPyCanvas):
         picture.paint(canvas)
         canvas.restore()
         picture.stale = False
-        relief = picture.relief
-        if relief is not None and relief.stale:
-            self.draw(relief)
 
 
 class Stand:
@@ -259,6 +271,9 @@ class Stage(GameSystem):
                 shown.append(stand)
                 if picture.stale and size is not None:
                     sheet.draw(picture)
+                    relief = picture.relief
+                    if relief is not None:
+                        sheet.draw(relief)
                     drawn = True
         if drawn:
             sheet.ask_update()
