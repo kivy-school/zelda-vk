@@ -1,4 +1,5 @@
 from pyspirv import *  # type: ignore
+import pyspirv.stdlib.fragment.light as light  # type: ignore
 from hall import (  # type: ignore
     BACK, Hall, Part, by_lamps, met, past_rounds, past_walls, strength)
 from sun import lighted  # type: ignore
@@ -145,7 +146,7 @@ def fragment(at: float2, lean: float2, leans: float, world: float2,
         glow = mix(glow, float3(dot(glow, BRIGHT)), PLAIN)
         # No more of it than MOST: a colour in much light stays its own,
         # and does not go white.
-        glow = MOST * (1.0 - exp(-glow / MOST))
+        glow = MOST * light.tonemap_exposure(glow, 1.0 / MOST)
         # What gives light itself keeps its colours.
         shines = way.b * step(0.5, leans)
         lit_by = by_lamps(own, glow, gleam * RIM * step(0.5, leans))
