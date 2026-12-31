@@ -1,8 +1,10 @@
 from pyspirv import *  # type: ignore
+from pyspirv.stdlib.fragment.light import occlusion  # type: ignore
+from pyspirv.stdlib.fragment.noise import gradient_noise  # type: ignore
 from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
 from hall import Hall, Part  # type: ignore
 from sky import Sky, lighted, toned  # type: ignore
-from temple import inside  # type: ignore
+from temple import cushion, inside  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
@@ -354,19 +356,104 @@ def slope(masks: Texture, ground: Ground, at: float2, soil: float3,
         detail(at + float2(0.0, 1.0), soil, snow) - here)
 
 
-def cliff(spot: float2, wall: float4, soft: float) -> float3:
+# The cliff's rock stands in columns, each broken once by a ledge. How far
+# the piece over the ledge stands out of the wall at most, and how much
+# further or less far the piece under it; how deep the cracks between two
+# columns lie behind the wall, and how far in from a crack a column is
+# worn round. For the piece under a ledge: how far down from its top its
+# front is worn round, and by how much.
+JUT = 5.0
+STEP = 11.0
+CLEFT = 3.5
+ROUNDED = 7.0
+LIP = 4.0
+BEVEL = 1.4
+# How much the top of a ledge leans away from the eye, where the front of
+# the rock is flat to it; and how deep the rock is fluted, up and down.
+LEVEL = 0.9
+ROUGH = 0.55
+
+
+def cliff(spot: float2, wall: float4, soft: float, sky: Sky) -> float3:
     local = spot - wall.xy
     # Columns of rock, none quite straight.
     lean = local.x + 9.0 * noise(float2(local.x * 0.021, local.y * 0.013))
     column = floor(lean / 30.0)
+    across = fract(lean / 30.0)
     seed = rand(float2(column, 2.0))
     color = mix(ROCK, ROCK_LIGHT, step(0.62, seed))
     color = mix(color, ROCK_DARK, step(seed, 0.28))
-    crack = abs(fract(lean / 30.0) - 0.5)
+    # A ledge across each. The piece over it and the piece under it stand
+    # out of the wall, neither as far as the other, and both are worn
+    # round to the cracks at their sides.
+    ledge = wall.w * (0.22 + 0.5 * rand(float2(column, 9.0)))
+    crack = abs(across - 0.5)
+    block = cushion(float2((across - 0.5) * 30.0, 0.0),
+                    float2(15.0, 1000.0), 0.0, ROUNDED)
+    over = JUT * rand(float2(column, 23.0))
+    under = max(over + STEP * (rand(float2(column, 41.0)) - 0.25), 0.0)
+    upper = (over + CLEFT) * block.x - CLEFT
+    lower = (under + CLEFT) * block.x - CLEFT
+    lip = clamp(lower - upper, 0.0, BEVEL)
+    # The eye looks at the wall from the south and from above, so what
+    # stands out of it shows further down the screen. Its line comes down
+    # to the wall: it meets the piece over the ledge, or passes before it
+    # and meets the top of the piece under it, or the front of that.
+    stand = upper
+    high = local.y + upper
+    out = upper
+    top = 0.0
+    fall = 0.0
+    if high < ledge:
+        stand = lower
+        line = ledge - local.y
+        if line <= lower - lip:
+            top = 1.0
+            high = ledge
+            out = line
+        else:
+            worn = 0.0
+            high = local.y + lower
+            for again in range(2):
+                worn = clamp(1.0 - (ledge - high) / LIP, 0.0, 1.0)
+                high = local.y + lower - lip * worn * worn
+            worn = clamp(1.0 - (ledge - high) / LIP, 0.0, 1.0)
+            out = lower - lip * worn * worn
+            fall = 2.0 * lip * worn / LIP
+    # What stands further out is in more of the light from all around.
+    color *= 0.84 + 0.22 * min((stand + CLEFT) / (JUT + CLEFT), 1.2)
+    # The top of a ledge is worn pale, and snow lies on the upper ones.
+    color = mix(color, SLAB, top * 0.75)
+    color = mix(color, SNOW, top * smoothstep(0.5, 0.72, ledge / wall.w) * 0.85)
+    # The light, by how the rock leans there: round to a crack, back
+    # under its ledge, level on top of it; and it is fluted all the way
+    # up.
+    rise = float2((over + CLEFT) * block.y, 0.0)
+    if top > 0.5:
+        rise = float2(0.0, -LEVEL)
+    elif high < ledge:
+        rise = float2((under + CLEFT) * block.y, -fall)
+    grain = float2(lean * 0.15, high * 0.04)
+    here = gradient_noise(grain)
+    rise += float2(gradient_noise(grain + float2(0.3, 0.0)) - here,
+                   gradient_noise(grain + float2(0.0, 0.3)) - here) * (
+                       ROUGH * (1.0 - 0.6 * top))
+    color = lighted(color, rise, sky)
+    # Less light under a piece that hangs over, and at the back of a
+    # ledge's top.
+    if top > 0.5:
+        color *= occlusion(out - upper, 3.5, 0.35)
+    elif stand < upper and high < ledge:
+        color *= occlusion(ledge - high, (upper - stand) * 2.0, 0.45)
+    # The cracks, and the edge of each ledge: a line where the rock ends
+    # before what is behind it, and a thin one at the back of its top.
     color = mix(color, ROCK_LINE, smoothstep(0.45, 0.48, crack))
-    # A ledge across each.
-    ledge = abs(local.y - wall.w * (0.22 + 0.5 * rand(float2(column, 9.0))))
-    color = mix(color, ROCK_LINE, 1.0 - smoothstep(0.8, 1.7, ledge))
+    front = max(lower - lip, upper)
+    back = abs(local.y - ledge + upper)
+    color = mix(color, ROCK_LINE, (1.0 - smoothstep(0.3, 1.0, back)) * mix(
+        1.0, 0.6, step(upper + 0.5, front)))
+    color = mix(color, ROCK_LINE, 1.0 - smoothstep(
+        0.8, 1.7, abs(local.y - ledge + front)))
     # Darker towards its foot, where grass stands before it.
     color = mix(color, ROCK_DARK, (1.0 - smoothstep(0.0, 46.0, local.y)) * 0.6)
     tuft = local.y - 4.0 - 7.0 * abs(sin(local.x * 0.19)) * rand(
@@ -493,7 +580,7 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     walled = within(
         spot, ground.wall + float4(-8.0, 0.0, 16.0, 10.0), reach) * ashore
     if walled > 0.0:
-        rock = cliff(spot, ground.wall, reach)
+        rock = cliff(spot, ground.wall, reach, sky)
         stepped = within(spot, ground.stairs, reach)
         if stepped > 0.0:
             rock = mix(rock, flight(spot, ground.stairs, reach), stepped)
