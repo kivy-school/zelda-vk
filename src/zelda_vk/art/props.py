@@ -394,6 +394,9 @@ class Shrine(PropArt):
     # A small temple of cut stone: steps up to a door between two columns,
     # under a gable, the roof behind it. `risen` is how much of it stands
     # out of the ground, 0 to 1: it comes up through the sand.
+    #
+    # It is two pictures: all of it but what is seen through its door,
+    # and, with `within`, only that. Who walks in is between the two.
     WIDTH: float = 176.0
     SIZE: tuple[float, float, float] = (90.0, 152.0, 14.0)
     # From the ground to the top of its roof.
@@ -412,6 +415,8 @@ class Shrine(PropArt):
                 [skia.Point(0.0, -82.0), skia.Point(0.0, -20.0)],
                 [0xFF0C0814, 0xFF2A1D38]))
         self.light: skia.Paint = glow(0x66FF9C4A, 1.0)
+        # For the light: what burns below gives light itself.
+        self.shine: skia.Paint = glow(0xB08080FF, 1.0)
         self.parts = [
             # The roof, behind the gable.
             Form(poly([(-62, -104), (62, -104), (50, -143), (-50, -143)]),
@@ -483,8 +488,9 @@ class Shrine(PropArt):
             SAND, 2.4, 6.0, 1.6)
 
     def draw(self, canvas: skia.Canvas, lean: bool = False,
-             risen: float = 1.0) -> None:
-        self._shadow(canvas, lean, 86.0 * min(1.0, risen * 1.6), 15.0)
+             risen: float = 1.0, within: bool = False) -> None:
+        if not within:
+            self._shadow(canvas, lean, 86.0 * min(1.0, risen * 1.6), 15.0)
         canvas.save()
         # What of it is still under the ground is not there.
         canvas.clipRect(self.above)
@@ -492,13 +498,18 @@ class Shrine(PropArt):
             # It shakes as it comes.
             canvas.translate(1.4 * sin(risen * 130.0),
                              (1.0 - risen) * self.TALL)
+        canvas.clipPath(
+            self.door, skia.ClipOp.kIntersect if within
+            else skia.ClipOp.kDifference, True)
         super().draw(canvas, lean)
-        if not lean:
-            canvas.clipPath(self.door, doAntiAlias=True)
+        if within:
             canvas.translate(0.0, -22.0)
             canvas.scale(26.0, 22.0)
-            canvas.drawCircle(0.0, 0.0, 1.0, self.light)
+            canvas.drawCircle(
+                0.0, 0.0, 1.0, self.shine if lean else self.light)
         canvas.restore()
+        if within:
+            return
         pile = min(1.0, risen * 10.0, (1.0 - risen) * 3.0)
         if pile > 0.0:
             canvas.save()

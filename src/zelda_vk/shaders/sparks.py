@@ -1,12 +1,11 @@
 from pyspirv import *  # type: ignore
+from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
+from sky import Sky, toned  # type: ignore
 
 # The effects of the game: what flies up, burns, strikes and goes up in
 # smoke. Each is one square that knows its kind, how far through it is,
 # and two colours; all that are in sight are drawn in one pass, and what
 # they show is worked out here.
-
-QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
-        float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
 
 # The line round a shape, where a square is 2 tall.
 LINE = 0.024
@@ -37,7 +36,7 @@ def vertex(vertex_index: int, instance_index: int, resolution: float2,
            sparks: list[Spark]) -> Seen:
     view = sparks[0].place
     spark = sparks[instance_index + 1]
-    corner = QUAD[vertex_index]
+    corner = quad_uv(vertex_index)
     scale = resolution / view.zw
     spot = (spark.place.xy - view.xy + corner * spark.place.zw) * scale
     tall = max(spark.place.w, 0.001)
@@ -296,7 +295,7 @@ def nova(local: float2, age: float, seed: float, tint: float3,
 
 
 def fragment(local: float2, look: float4, tint: float3, shade: float3,
-             soft: float) -> float4:
+             soft: float, sky: Sky) -> float4:
     kind = int(look.x + 0.5)
     age = look.y
     seed = look.z
@@ -322,4 +321,8 @@ def fragment(local: float2, look: float4, tint: float3, shade: float3,
             drawn = puff(local, age, seed, tint, shade, soft)
         case _:
             drawn = nova(local, age, seed, tint, shade, soft)
+    if kind == 0 or kind == 4 or kind == 8:
+        # Leaves and smoke give no light: the hour shows them as it
+        # shows the land.
+        drawn = float4(toned(drawn.rgb, sky), drawn.a)
     return drawn

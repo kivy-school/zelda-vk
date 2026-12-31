@@ -1,6 +1,7 @@
 from pyspirv import *  # type: ignore
+from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
 from hall import Hall, Part  # type: ignore
-from sun import lighted  # type: ignore
+from sky import Sky, lighted, toned  # type: ignore
 from temple import inside  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
@@ -8,9 +9,6 @@ from temple import inside  # type: ignore
 # read from masks Skia drew once; everything else is worked out here, and
 # is as sharp in a window of any size. In the temple, a map of its own,
 # it is the temple's floor and walls instead.
-
-QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
-        float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
 
 # How fast a mask rises across its edge, for a unit of the world: its edge
 # is 6 units soft.
@@ -20,8 +18,13 @@ RIM = 0.07
 # What a kind of ground that ends where the land does is let out by, so
 # that none of what is under it shows along the shore.
 GROW = 0.3
-# How far the light, from up and to the left, reaches over an edge.
-LIGHT = 6.0
+# How far the light reaches over an edge of the land that faces it.
+LIGHT = 8.5
+# How high the bridge is over the water, for where its shadow lies.
+SPAN = 13.0
+# White in the full light of the day: what the way out of the temple
+# ends in, as the hour has it.
+DAYLIGHT = float3(0.97, 0.98, 1.0)
 # How tall the side of the land is, seen above the water.
 BANK = 20.0
 # How high a dune stands over the ground, and how deep the path is worn
@@ -95,7 +98,7 @@ class Seen:
 
 
 def vertex(vertex_index: int, instance_index: int, ground: Ground) -> Seen:
-    corner = QUAD[vertex_index]
+    corner = quad_uv(vertex_index)
     return Seen(float4(corner * 2.0 - 1.0, 0.0, 1.0),
                 spot=ground.view.xy + corner * ground.view.zw)
 
@@ -416,15 +419,19 @@ def planks(spot: float2, bridge: float4, soft: float) -> float3:
 
 
 def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
-             ground: Ground, hall: Hall, parts: list[Part]) -> float4:
+             ground: Ground, hall: Hall, parts: list[Part],
+             sky: Sky) -> float4:
     # Units of the world in a pixel, and what that is across a mask's edge.
     unit = ground.view.z / resolution.x
     if hall.state.y > 0.5:
         # The camera is in the temple: a map of its own, with none of
         # this one's ground.
-        return float4(inside(spot, time, unit, hall, parts), 1.0)
+        return float4(inside(
+            spot, time, unit, hall, parts, toned(DAYLIGHT, sky)), 1.0)
     soft = SLOPE * unit * 0.75
-    lit = float2(-LIGHT, LIGHT)
+    # Towards the light, as far as an edge of the land shows that it
+    # faces it.
+    lit = sky.light.xy / max(length(sky.light.xy), 1.0e-4) * LIGHT
 
     here = first(masks, ground, spot)
     color = water(spot, time, here.g)
@@ -472,7 +479,7 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
         brink = soil.r + 0.5 - BRINK + RIM
         top = mix(top, trail(at), edge(brink, soft))
         # The light, by how the ground leans.
-        top = lighted(top, slope(masks, ground, at, soil, snow))
+        top = lighted(top, slope(masks, ground, at, soil, snow), sky)
         top = mix(top, DUNE_LINE, rim(soil.b, soft * 0.5, RIM * 0.5))
         top = mix(top, DIRT_LINE, rim(brink, soft))
         # The edge of the land that faces the light.
@@ -491,9 +498,11 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
         if stepped > 0.0:
             rock = mix(rock, flight(spot, ground.stairs, reach), stepped)
         color = mix(color, rock, walled)
-    shadow = within(spot - float2(9.0, -9.0), ground.bridge, reach)
-    color = mix(color, color * float3(0.62, 0.7, 0.82), shadow * 0.7)
+    # The bridge is over the water: its shadow lies as far from it.
+    shadow = within(spot - sky.shade.xy * SPAN, ground.bridge, reach)
+    color = mix(color, color * float3(0.62, 0.7, 0.82),
+                min(shadow * 2.0 * sky.shade.z, 1.0))
     crossed = within(spot, ground.bridge, reach)
     if crossed > 0.0:
         color = mix(color, planks(spot, ground.bridge, reach), crossed)
-    return float4(color, 1.0)
+    return float4(toned(color, sky), 1.0)

@@ -26,7 +26,6 @@ FIRE = float3(1.0, 0.62, 0.18)
 FIRE_EDGE = float3(0.95, 0.28, 0.07)
 FIRE_CORE = float3(1.0, 0.96, 0.74)
 ROCK = float3(0.022, 0.026, 0.04)
-DAY = float3(0.97, 0.98, 1.0)
 
 # How far before its wall the flame of a torch burns.
 OUT = 12.0
@@ -222,18 +221,20 @@ def torch(color: float3, along: float, up: float, seed: float,
     return mix(color, fire, 1.0 - smoothstep(-0.5, 0.4, flame))
 
 
-def rock(spot: float2, hall: Hall) -> float3:
+def rock(spot: float2, hall: Hall, day: float3) -> float3:
     # The rock round the temple, cut off as high as its walls stand: dark,
-    # but for the day that comes in where the way out ends.
+    # but for the light of the land, `day`, that comes in where the way
+    # out ends.
     grain = 0.75 + 0.5 * value_noise(spot * 0.035)
     mouth = float2(hall.way.x, hall.box.y - hall.way.z)
-    return ROCK * grain + DAY * 0.5 * light.glow(
+    return ROCK * grain + day * 0.5 * light.glow(
         sdf.sd_box(spot - mouth, float2(hall.way.y, 1.0)), 46.0)
 
 
 def inside(spot: float2, time: float, unit: float, hall: Hall,
-           parts: list[Part]) -> float3:
-    # What the camera shows at `spot` in the temple.
+           parts: list[Part], day: float3) -> float3:
+    # What the camera shows at `spot` in the temple. `day` is the light
+    # the land has now: it is what waits at the end of the way out.
     seen = met(parts, hall, spot)
     at = seen.at
     low = at - hall.box.xy
@@ -244,10 +245,10 @@ def inside(spot: float2, time: float, unit: float, hall: Hall,
                and aside > 0.0)
     if not leaving and (low.x < 0.0 or low.x > hall.box.z or low.y < 0.0
                         or low.y > hall.box.w):
-        return rock(spot, hall)
+        return rock(spot, hall, day)
     if seen.side > 1.5 and low.y < 0.5:
         # The rock stands before the outer face of the south wall.
-        return rock(spot, hall)
+        return rock(spot, hall, day)
     stone = float3(0.0)
     facing = float3(0.0, 0.0, 1.0)
     place = float3(at, seen.high)
@@ -281,6 +282,6 @@ def inside(spot: float2, time: float, unit: float, hall: Hall,
                             seen.high - lamp.place.z, lamp.place.x,
                             lamp.tint.rgb, time)
     if leaving:
-        # The day, where the way out ends.
-        lit = mix(lit, DAY, 1.0 - smoothstep(0.0, 34.0, hall.way.z - south))
+        # The light of the land, where the way out ends.
+        lit = mix(lit, day, 1.0 - smoothstep(0.0, 34.0, hall.way.z - south))
     return lit

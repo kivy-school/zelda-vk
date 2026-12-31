@@ -98,8 +98,10 @@ class HeroArt:
     # The hero, drawn around the middle of the square he stands on, which
     # is 64 units across: a boy in one long blue robe, its hood up over
     # his head, a sash around it, and whatever weapon he holds. `SPAN` is
-    # how far a weapon reaches from the middle.
+    # how far a weapon reaches from the middle, `FEET` how far under it
+    # the ground is that he stands on.
     SPAN: float = 104.0
+    FEET: float = 27.4
 
     def __init__(self, weapons: tuple[WeaponArt, ...]) -> None:
         self.weapons: tuple[WeaponArt, ...] = weapons
@@ -234,7 +236,7 @@ class HeroArt:
             lean = False
         if not lean:
             canvas.save()
-            canvas.translate(0.0, 27.4)
+            canvas.translate(0.0, self.FEET)
             canvas.scale(1.0, 0.3)
             canvas.drawCircle(0.0, 0.0, 15.0, self.ground)
             canvas.restore()

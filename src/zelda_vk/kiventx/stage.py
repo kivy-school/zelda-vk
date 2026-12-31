@@ -12,6 +12,7 @@ from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
 from .hall import Hall
+from .sky import Sky
 
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
@@ -49,6 +50,9 @@ class Picture:
         self.origin_y: float = origin_y
         # From (0, 0) down to its bottom edge.
         self.below: float = height - origin_y
+        # How far under (0, 0) the ground is that what it shows stands
+        # on: its shadow lies from there.
+        self.stands: float = 0.0
         # Where it is on the sheet: in units, and as parts of the whole.
         self.left: float = 0.0
         self.top: float = 0.0
@@ -150,11 +154,12 @@ class Stand:
     # What the stage has of an entity: the picture that shows it, with its
     # (0, 0) where the entity is. `drop` is how far below that it stands
     # on the ground: what stands lower is drawn over what stands higher.
-    # KivEnt sets `picture` and what else the entity was made with.
-    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f 2f 8x")
+    # `gone` is how much of it is out of sight, 0 to 1. KivEnt sets
+    # `picture` and what else the entity was made with.
+    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f 4f")
 
-    __slots__ = ("_id", "drop", "entity_id", "foot", "hidden", "picture",
-                 "position", "x", "y")
+    __slots__ = ("_id", "drop", "entity_id", "foot", "gone", "ground",
+                 "hidden", "picture", "position", "x", "y")
 
     def __init__(self, component_id: int) -> None:
         self._id: int = component_id
@@ -163,11 +168,14 @@ class Stand:
         self.position: PositionComponent2D | None = None
         self.drop: float = 0.0
         self.hidden: bool = False
+        self.gone: float = 0.0
         # Of the frame that is drawn: the bottom left corner of the
-        # picture in the world, and the ground it stands on.
+        # picture in the world, where it stands for what is before it
+        # and what behind, and the ground under what it shows.
         self.x: float = 0.0
         self.y: float = 0.0
         self.foot: float = 0.0
+        self.ground: float = 0.0
 
     def pack(self, buffer: ShaderBuffer) -> None:
         picture = self.picture
@@ -175,14 +183,15 @@ class Stand:
         buffer.pack(
             self.PACKED, self.x, self.y, picture.width, picture.height,
             *picture.cell, *(_NONE if relief is None else relief.cell),
-            self.position.x, self.foot)
+            self.position.x, self.foot, self.ground, self.gone)
 
 
 class Scene:
     # The input of the stage's shader: what the camera shows of the world,
-    # how large the sheet is in pixels, and the stands that are in sight,
-    # from the back to the front.
-    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 2f 40x")
+    # how large the sheet is in pixels, how many shadows are drawn (one
+    # of each stand, or none), and the stands that are in sight, from the
+    # back to the front.
+    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 2f 24x f 12x")
     NONE: ClassVar[struct.Struct] = struct.Struct("<64x")
 
     def __init__(self) -> None:
@@ -192,6 +201,7 @@ class Scene:
         self.height: float = 1.0
         self.sheet_width: float = 1.0
         self.sheet_height: float = 1.0
+        self.shadows: int = 0
         self.shown: list[Stand] = []
 
     def packed_size(self) -> None:
@@ -200,7 +210,7 @@ class Scene:
     def pack(self, buffer: ShaderBuffer) -> None:
         buffer.pack(
             self.HEAD, self.left, self.bottom, self.width, self.height,
-            self.sheet_width, self.sheet_height)
+            self.sheet_width, self.sheet_height, self.shadows)
         for stand in self.shown:
             stand.pack(buffer)
         if not self.shown:
@@ -213,7 +223,9 @@ class Stage(GameSystem):
     # grows and lies there, and who walks among it. Skia draws each
     # picture once, on one sheet; a shader of PySpirv's puts the stands
     # the camera shows on the screen in one draw, those further back
-    # first. In a hall its lamps light them: `light()` says which.
+    # first, and before them the shadow each throws. On the land the sky
+    # lights them, the one `under()` says; in a hall its lamps do:
+    # `light()` says which.
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -228,13 +240,19 @@ class Stage(GameSystem):
         self.canvas.add(self.sheet)
         self.canvas.add(context)
         self._camera: GameView | None = None
-        # None, until there is one.
+        # None, and a morning that stays, until there are others.
         self.light(Hall())
+        self.under(Sky(1.0, 1.0, 0.25))
 
     def light(self, hall: Hall) -> None:
         # The hall whose lamps light what stands in it.
         self.hall: Hall = hall
         hall.light(self.shader)
+
+    def under(self, sky: Sky) -> None:
+        # The sky whose light falls on what stands on the land.
+        self.sky: Sky = sky
+        sky.light(self.shader)
 
     def _update(self, dt: float) -> None:
         # Once a frame, not in steps of a fixed length.
@@ -266,6 +284,11 @@ class Stage(GameSystem):
         size = sheet.surface_size
         if size is not None:
             scene.sheet_width, scene.sheet_height = size
+        # Shadows, where the sun or the moon shines: not in a hall.
+        sky = self.sky
+        shaded = sky.dark > 0.004 and not self.hall.there
+        long_x = sky.long_x
+        long_y = sky.long_y
         shown = scene.shown
         shown.clear()
         drawn = False
@@ -276,9 +299,23 @@ class Stage(GameSystem):
             position = stand.position
             x = stand.x = position.x - picture.origin_x
             y = stand.y = position.y - picture.below
-            if (x < right and x + picture.width > left and y < top
-                    and y + picture.height > bottom):
+            ground = position.y - picture.stands
+            seen = (x < right and x + picture.width > left and y < top
+                    and y + picture.height > bottom)
+            if not seen and shaded:
+                # Out of sight itself, its shadow may reach into it.
+                reach_x = long_x * picture.height
+                reach_y = long_y * picture.height
+                seen = (
+                    x + (reach_x if reach_x < 0.0 else 0.0) < right
+                    and x + picture.width
+                    + (reach_x if reach_x > 0.0 else 0.0) > left
+                    and ground + (reach_y if reach_y < 0.0 else 0.0) < top
+                    and ground + (reach_y if reach_y > 0.0 else 0.0)
+                    > bottom)
+            if seen:
                 stand.foot = position.y - stand.drop
+                stand.ground = ground
                 shown.append(stand)
                 if picture.stale and size is not None:
                     sheet.draw(picture)
@@ -290,5 +327,6 @@ class Stage(GameSystem):
             sheet.ask_update()
         # Nearly in order already: the map is made from its top row down.
         shown.sort(key=_FOOT, reverse=True)
-        self.draw.instances = max(len(shown), 1)
+        scene.shadows = len(shown) if shaded else 0
+        self.draw.instances = max(len(shown), 1) + scene.shadows
         self.shader.update()

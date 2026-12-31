@@ -9,6 +9,8 @@ from kivy.resources import resource_find
 from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
+from .sky import Sky
+
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
     from kivy_vk.graphics.vk_instructions import ShaderBuffer
@@ -118,6 +120,14 @@ class Effects(GameSystem):
         self.canvas.add(context)
         self._camera: GameView | None = None
         self._empty: bool = False
+        # A morning that stays, until there is another sky.
+        self.under(Sky(1.0, 1.0, 0.25))
+
+    def under(self, sky: Sky) -> None:
+        # The sky whose light shows what gives none itself: leaves,
+        # dust.
+        self.sky: Sky = sky
+        sky.light(self.shader)
 
     def load(self, looks: dict[str, Look]) -> None:
         # The effects there are to play, by name.

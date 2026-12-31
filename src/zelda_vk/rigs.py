@@ -49,13 +49,17 @@ class BrazierRig(PropPicture):
 
 class ShrineRig(PropPicture):
     # The small temple as much out of the ground as it is now: drawn
-    # again when `rise()` brings more of it up, and not otherwise.
+    # again when `rise()` brings more of it up, and not otherwise. All of
+    # it but what is seen through its door, or with `within` only that.
     STEPS: int = 150
 
-    def __init__(self, art: Shrine) -> None:
+    def __init__(self, art: Shrine, within: bool = False) -> None:
         super().__init__(art)
         self.shrine: Shrine = art
-        self.step: int = 0
+        self.within: bool = within
+        # All of it to begin with, when nobody sees it yet: what Skia sets
+        # up to draw it for the first time is not set up while it comes.
+        self.step: int = self.STEPS
 
     def rise(self, part: float) -> None:
         # `part` is how much of it stands out of the ground, 0 to 1.
@@ -65,7 +69,7 @@ class ShrineRig(PropPicture):
             self.redraw()
 
     def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
-        self.shrine.draw(canvas, lean, self.step / self.STEPS)
+        self.shrine.draw(canvas, lean, self.step / self.STEPS, self.within)
 
 
 class HeroRig(Picture):
@@ -81,6 +85,7 @@ class HeroRig(Picture):
         self.strike: int = -1
         self.weapon: int = 0
         self.flash: bool = False
+        self.stands = art.FEET
         self.relief = Relief(self)
 
     def pose(self, facing: str, stride: float, strike: float, weapon: int,
@@ -117,6 +122,7 @@ class MonsterRig(Picture):
         self.state: int = 0
         self.phase: int = 0
         self.flash: bool = False
+        self.stands = art.FEET
         self.relief = Relief(self)
 
     def pose(self, state: int, phase: float, flash: bool) -> None:

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import ceil
+from math import hypot
 from random import choice
 from typing import TYPE_CHECKING
 
@@ -9,15 +9,17 @@ from .art.monsters import KINDS
 from .art.props import grass, objects
 from .art.terrain import Terrain
 from .art.weapons import WeaponArt
-from .kiventx.grid import Grid
 from .kiventx.hall import Hall
 from .kiventx.rect import Rect
+from .kiventx.sky import Sky
 from .kiventx.tile import Tile
 from .kiventx.util import import_csv_layout
+from .maps import Door, Map
 from .monster import Monster
 from .player import Player
 from .rigs import PropPicture
 from .settings import (
+    DAY,
     EFFECTS,
     EMPTY,
     FLAMES,
@@ -28,6 +30,8 @@ from .settings import (
     LEAVES,
     MONSTER_IDS,
     MONSTERS,
+    MORNING,
+    NIGHT,
     OBJECT_BODY,
     PLAYER_ID,
     SPELLS,
@@ -43,6 +47,7 @@ if TYPE_CHECKING:
     from .app import Game
     from .art.monsters import MonsterArt
     from .kiventx.effects import Effects
+    from .kiventx.grid import Grid
     from .kiventx.ground import Ground
     from .kiventx.input import Controls
     from .kiventx.stage import Stage
@@ -60,22 +65,12 @@ class Flame(Rect):
         self.time: float = 0.0
 
 
-# Seconds a map takes to go dark when the player leaves it, and the next
-# one to come out of the dark.
-PASS: float = 0.3
-
-
-class Map:
-    # One map of the game: where it lies in the world, what is solid on
-    # it, and who lives there. The level is on one of them at a time.
-    __slots__ = ("box", "grid", "monsters")
-
-    def __init__(self, box: Rect) -> None:
-        self.box: Rect = box
-        self.grid: Grid = Grid(
-            ceil(box.width / TILE_SIZE), ceil(box.height / TILE_SIZE),
-            TILE_SIZE, box.x, box.y)
-        self.monsters: list[Monster] = []
+# Seconds a map takes to go dark when the player has left it through a
+# door, and the next one to come out of the dark.
+PASS: float = 0.2
+# The other way from each facing.
+BACK: dict[str, str] = {
+    "down": "up", "up": "down", "left": "right", "right": "left"}
 
 
 class Level:
@@ -116,12 +111,17 @@ class Level:
         self.map: Map = self.land
         self.grid: Grid = self.land.grid
         self.monsters: list[Monster] = self.land.monsters
-        # Through a door: the map the player is on his way to, where his
-        # feet are when he is there and which way he looks, and how dark
-        # the screen is meanwhile, 0 to 1.
-        self.bound: Map | None = None
-        self.arrival: tuple[float, float, str] = (0.0, 0.0, "down")
+        # Through a door: the one the player is on his way to, on another
+        # map; the one he is at, walking into it or out of it; and how
+        # dark the screen is meanwhile, 0 to 1.
+        self.bound: Door | None = None
+        self.door: Door | None = None
         self.dark: float = 0.0
+        # The light of the land: the sun for a while, then the moon.
+        self.sky: Sky = Sky(DAY, NIGHT, MORNING)
+        self.ground.under(self.sky)
+        self.stage.under(self.sky)
+        self.effects.under(self.sky)
 
         self.load_graphics()
         self.create_map()
@@ -195,18 +195,18 @@ class Level:
         self.player: Player = Player(self, *start)
 
     def add_prop(self, picture: PropPicture, x: float, y: float, kind: str,
-                 body: Body, on: Map) -> Tile:
+                 body: Body, on: Map, back: float = 0.0) -> Tile:
         # Something that stands on a map, the bottom left corner of its
         # ground at x, y: an entity where the middle of that ground is,
-        # which the stage shows. It stands where its solid part begins:
-        # whoever is in front of that is drawn over it, whoever is behind
-        # it under it.
+        # which the stage shows. It stands where its solid part begins,
+        # or `back` behind that: whoever is in front of there is drawn
+        # over it, whoever is behind it under it.
         width = picture.art.WIDTH
         inset, bottom, tall = body
         entity = self.gameworld.init_entity(
             {
                 "position": (x + width / 2, y),
-                "stage": {"picture": picture, "drop": -bottom},
+                "stage": {"picture": picture, "drop": -bottom - back},
             },
             ["position", "stage"],
         )
@@ -216,12 +216,14 @@ class Level:
         on.grid.add(tile)
         return tile
 
-    def go(self, to: Map, x: float, y: float, facing: str) -> None:
-        # Through a door to another map, the player's feet at x, y there
-        # and looking `facing`: this one goes dark first.
+    def go(self, leave: Door, enter: Door) -> None:
+        # Through a door to another map: the player walks into `leave` by
+        # himself, this map goes dark, and he walks out of `enter` on the
+        # other.
         if self.bound is None:
-            self.bound = to
-            self.arrival = (x, y, facing)
+            self.bound = enter
+            self.door = leave
+            self.player.lead(leave.x, leave.y, BACK[leave.facing])
 
     def show(self, to: Map) -> None:
         # On another map from now on: nothing that burned or played on
@@ -234,35 +236,59 @@ class Level:
         self.effects.clear()
 
     def arrive(self) -> None:
-        to = self.bound
-        if to is None:
+        # On the other map, in the door there: he walks out of it.
+        enter = self.bound
+        if enter is None:
             return
-        x, y, facing = self.arrival
         self.bound = None
-        self.show(to)
+        self.door = enter
+        self.show(enter.on)
         player = self.player
-        player.set_down(x, y)
-        player.facing = facing
-        player.walk = 0.0
+        player.set_down(enter.x, enter.y)
+        player.lead(enter.out_x, enter.out_y, enter.facing)
         player.show()
+        self._veil()
         self.temple.update(0.0)
         self.follow()
 
+    def _veil(self) -> None:
+        # The player goes out of sight on the last of his way into a
+        # door, and comes into it again on the first of his way out.
+        door = self.door
+        if door is None:
+            return
+        player = self.player
+        if self.bound is None and not player.led:
+            # He is through.
+            self.door = None
+            player.stand.gone = 0.0
+            return
+        box = player.hitbox
+        far = hypot(box.x + box.width / 2 - door.x, box.y - door.y)
+        player.stand.gone = max(0.0, 1.0 - far / door.reach)
+
     def update(self, dt: float) -> None:
+        self.sky.turn(dt)
+        player = self.player
         if self.bound is not None:
-            # On the way to another map: nothing moves while this one
-            # goes dark.
-            self.dark = min(1.0, self.dark + dt / PASS)
-            if self.dark >= 1.0:
-                self.arrive()
-            self.hud.dark = self.dark
+            # On the way to another map: nothing else moves. He walks
+            # into the door, and then this map goes dark.
+            if player.led:
+                player.update(dt)
+            else:
+                self.dark = min(1.0, self.dark + dt / PASS)
+                self.hud.dark = self.dark
+                if self.dark >= 1.0:
+                    self.arrive()
+            self._veil()
             self.effects.advance(dt)
+            self.follow()
             return
         if self.dark > 0.0:
             self.dark = max(0.0, self.dark - dt / PASS)
             self.hud.dark = self.dark
-        player = self.player
         player.update(dt)
+        self._veil()
         if player.striking:
             self.hit(player.weapon_box, player.damage)
         for flame in self.flames:
@@ -329,10 +355,13 @@ class Level:
             camera.update_render_state()
 
     def reset(self) -> None:
-        # Back to how the level starts: on the land.
+        # Back to how the level starts: on the land, in the morning.
         self.bound = None
+        self.door = None
+        self.player.stand.gone = 0.0
         self.dark = 0.0
         self.hud.dark = 0.0
+        self.sky.reset()
         self.show(self.land)
         for tile in self.cut_grass:
             tile.show(True)

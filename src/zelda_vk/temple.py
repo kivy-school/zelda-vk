@@ -9,6 +9,7 @@ from .art.props import Brazier, Shrine
 from .kiventx.hall import EVEN, FLAME, LAMPS, TORCH, Lamp, Round, Wall
 from .kiventx.rect import Rect
 from .kiventx.tile import Tile
+from .maps import Door
 from .monster import Monster
 from .rigs import BrazierRig, ShrineRig
 from .settings import MONSTERS
@@ -16,16 +17,17 @@ from .settings import MONSTERS
 if TYPE_CHECKING:
     from .kiventx.actor import Actor
     from .kiventx.hall import Color, Hall
-    from .level import Level, Map
+    from .level import Level
+    from .maps import Map
     from .rigs import PropPicture
 
 # The temple of the raccoon's island. A small one comes out of the sand
 # there when the raccoon that guards the place has fallen: big enough for
-# its door. Through that the way leads down into the temple itself, a map
+# its door. Who walks into that goes down into the temple itself, a map
 # of its own: three rooms between walls in the rock, dark, lit by the
-# torches on its walls, by the fire in its hall, by the day in the way
-# out, and by whatever else burns or glows in it: the spirits that live
-# there, and the fire spell.
+# torches on its walls, by the fire in its hall, by the light of the
+# land in the way out, and by whatever else burns or glows in it: the
+# spirits that live there, and the fire spell.
 
 # A half tile: what its plan is told in.
 UNIT: float = 32.0
@@ -42,6 +44,13 @@ WAIT: float = 0.8
 RISE: float = 3.0
 # How near the middle of its door the player goes in.
 DOOR_WIDE: float = 17.0
+# How far behind its front the sill of its door is, up its steps: who is
+# past that is in the door, and behind all of it but what is seen
+# through the door. How far past the sill he is out of sight; and how
+# far before its front he stands when he has come out.
+SILL: float = 25.0
+DEEP: float = 26.0
+CLEAR: float = 44.0
 
 # Where the temple itself lies in the world, its south-west corner: far
 # from the land. And how large it is.
@@ -65,13 +74,16 @@ WALLS: tuple[Box, ...] = (
     (16.0, 1.0, 1.0, 2.8), (16.0, 6.6, 1.0, 4.4),
 )
 # Where the middle of the way out is, along the south wall, half its
-# width, and how far it leads south through the rock, up to the day. The
-# player is out when he is this near its end, and comes in this far from
-# it.
+# width, and how far it leads south through the rock, up to the light of
+# the land. The player walks out by himself when he is this near its
+# end; he is out of sight this near it, in that light, and gone this
+# near; and he comes in this far from it.
 DOOR: float = 12.0
 WAY_WIDE: float = 48.0
 WAY: float = 96.0
-LEAVES: float = 30.0
+LEAVES: float = 38.0
+GLARE: float = 34.0
+GONE_AT: float = 8.0
 ENTERS: float = 52.0
 # Where a torch burns, and how high on its wall: along that, and where
 # the wall's southern face is. Two in the corners of the north wall, two
@@ -100,8 +112,8 @@ BOWL: tuple[float, float, float] = (40.0, 16.0, 16.0)
 # Where a spirit lives, in the room on each side.
 SPIRITS: tuple[tuple[float, float], ...] = ((4.0, 4.8), (20.0, 4.8))
 
-# The light of a flame, of the day in the way out, and of a spirit that
-# waits and of one that comes.
+# The light of a flame, of the land's day in the way out, as bright as
+# the hour has it, and of a spirit that waits and of one that comes.
 WARM: Color = (1.0, 0.64, 0.32)
 DAY: Color = (0.94, 0.97, 1.0)
 COLD: Color = (0.5, 0.78, 1.0)
@@ -120,17 +132,28 @@ class Temple:
         land = level.land
 
         # The small one on the island: there from the start, under the
-        # sand, and not shown.
+        # sand, and not shown. Two pictures: all of it but what is seen
+        # through its door, which stands at the door's sill, and that,
+        # which stands behind whoever is in the door.
         self.door: float = STANDS[0] * UNIT
         self.front: float = level.height - STANDS[1] * UNIT
-        self.shrine: ShrineRig = ShrineRig(Shrine())
+        art = Shrine()
+        self.shrine: ShrineRig = ShrineRig(art)
+        self.doorway: ShrineRig = ShrineRig(art, True)
         level.stage.sheet.add(self.shrine)
-        width = self.shrine.art.WIDTH
+        level.stage.sheet.add(self.doorway)
+        width = art.WIDTH
+        solid = ((width - SOLID[0]) / 2, 0.0, SOLID[1])
         self.body: Tile = level.add_prop(
             self.shrine, self.door - width / 2, self.front, "object",
-            ((width - SOLID[0]) / 2, 0.0, SOLID[1]), land)
+            solid, land, SILL)
+        self.within: Tile = level.add_prop(
+            self.doorway, self.door - width / 2, self.front, "object",
+            solid, land, SILL + DEEP + 10.0)
         land.grid.remove(self.body)
+        land.grid.remove(self.within)
         self.body.show(False)
+        self.within.show(False)
         self.state: int = GONE
         # Seconds until it comes, how much of it is up, and seconds until
         # the next dust rises round it.
@@ -173,6 +196,14 @@ class Temple:
         hall.walls.extend(
             Wall(left + x * UNIT, bottom + y * UNIT, wide * UNIT, deep * UNIT)
             for x, y, wide, deep in WALLS)
+        # The two ends of the way between them: the door of the small
+        # one, and where the way out of the temple ends in the light.
+        self.outer: Door = Door(
+            land, self.door, self.front + SILL + DEEP, DEEP, self.door,
+            self.front - CLEAR, "down")
+        self.inner: Door = Door(
+            inside, way, bottom - WAY + GONE_AT, GLARE - GONE_AT, way,
+            bottom - WAY + ENTERS, "up")
         # Seconds the player has been in it: what its fire dances by.
         self.time: float = 0.0
 
@@ -189,11 +220,11 @@ class Temple:
                 level, MONSTERS["spirit"], left + x * UNIT,
                 bottom + y * UNIT))
 
-        # Its lamps: the day in the way out, the torches, the fire. And
-        # places for what else gives light or throws a shade in it.
+        # Its lamps: the light of the land in the way out, the torches,
+        # the fire. And places for what else gives light or throws a
+        # shade in it.
         self.day: Lamp = Lamp(
             way, bottom - WAY + 10.0, 60.0, 340.0, DAY, EVEN)
-        self.day.shine(DAY, 1.3)
         self.torches: list[Lamp] = [
             Lamp(left + x * UNIT, bottom + y * UNIT - OUT, TORCH_HIGH, 260.0,
                  kind=TORCH) for x, y in TORCHES]
@@ -226,9 +257,11 @@ class Temple:
             self.time += dt
             self.fire.burn((self.time / DANCE) % 1.0)
             self._light()
-            if level.player.hitbox.y < self.bottom - WAY + LEAVES:
-                # Out into the day: before the door of the small one.
-                level.go(level.land, self.door, self.front - 44.0, "down")
+            player = level.player
+            if (not player.led
+                    and player.hitbox.y < self.bottom - WAY + LEAVES):
+                # Out into the light, and out of the small one's door.
+                level.go(self.inner, self.outer)
             return
         if hall.there:
             hall.there = False
@@ -249,12 +282,11 @@ class Temple:
             # Who walks into its door goes down into the temple.
             player = level.player
             box = player.hitbox
-            if (player.facing == "up" and player.controls.y > 0
-                    and player.busy <= 0.0
+            if (not player.led and player.facing == "up"
+                    and player.controls.y > 0 and player.busy <= 0.0
                     and abs(player.x - self.door) < DOOR_WIDE
                     and abs(box.y + box.height - self.front) < 2.0):
-                level.go(self.inside, self.left + DOOR * UNIT,
-                         self.bottom - WAY + ENTERS, "up")
+                level.go(self.outer, self.inner)
 
     def _come(self) -> None:
         # It starts to come up: solid from now on, and nobody is left in
@@ -264,7 +296,9 @@ class Temple:
         self.risen = 0.0
         self.dust = 0.0
         self.shrine.rise(0.0)
+        self.doorway.rise(0.0)
         self.body.show(True)
+        self.within.show(True)
         self.state = RISING
         self._free(level.player)
         for monster in level.land.monsters:
@@ -273,7 +307,9 @@ class Temple:
 
     def _rise(self, dt: float) -> None:
         risen = self.risen = min(1.0, self.risen + dt / RISE)
-        self.shrine.rise(risen * risen * (3.0 - 2.0 * risen))
+        up = risen * risen * (3.0 - 2.0 * risen)
+        self.shrine.rise(up)
+        self.doorway.rise(up)
         # Dust, where it breaks through the sand.
         self.dust -= dt
         if self.dust <= 0.0 and risen < 0.9:
@@ -309,7 +345,13 @@ class Temple:
         hall.there = True
         lamps = hall.lamps
         lamps.clear()
-        lamps.append(self.day)
+        # The way out is lit by what the hour makes of the day.
+        sky = level.sky
+        day = self.day
+        day.red = DAY[0] * sky.red * 1.3
+        day.green = DAY[1] * sky.green * 1.3
+        day.blue = DAY[2] * sky.blue * 1.3
+        lamps.append(day)
         lamps.extend(self.torches)
         lamps.append(self.flame)
         spare = self.spare_lamps
@@ -373,6 +415,7 @@ class Temple:
         if self.state in (RISING, THERE):
             self.level.land.grid.remove(self.body)
             self.body.show(False)
+            self.within.show(False)
         self.state = GONE
         self.risen = 0.0
         self.time = 0.0

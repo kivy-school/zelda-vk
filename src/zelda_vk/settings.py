@@ -58,6 +58,12 @@ OBJECT_BODY: Body = (8.0, 12.0, 84.0)
 # Strides of the player's walk a second.
 STRIDES: float = 2.6
 
+# Seconds the sun is up over the land, seconds the moon is, and how far
+# into the day the game starts.
+DAY: float = 60.0
+NIGHT: float = 60.0
+MORNING: float = 15.0
+
 # Seconds.
 ATTACK_TIME: float = 0.3
 CAST_TIME: float = 0.3

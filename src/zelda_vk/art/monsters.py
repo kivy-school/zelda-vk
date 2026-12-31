@@ -29,9 +29,11 @@ CREAM: Tone = (0xFFFFF8E2, 0xFFFBEAC5, 0xFFE5CA97, 0xFF8A6A3A)
 
 class MonsterArt:
     # A kind of monster, drawn around the middle of the square it stands
-    # on. `SPAN` is how far its picture goes from there, `RATE` how many
-    # times a second it goes through its movement in each state.
+    # on. `SPAN` is how far its picture goes from there, `FEET` how far
+    # under there the ground is that it stands on, `RATE` how many times
+    # a second it goes through its movement in each state.
     SPAN: float = 48.0
+    FEET: float = 27.0
     RATE: tuple[float, float, float] = (0.8, 2.0, 3.0)
 
     def __init__(self) -> None:
@@ -115,7 +117,7 @@ class BambooArt(MonsterArt):
         tilt = 3.0 * swing if state != ATTACK else 0.0
         spread = (48.0 + 22.0 * abs(swing) if state == ATTACK
                   else 12.0 + 8.0 * swing)
-        self._shadow(canvas, lean, 27.0, 17.0, 5.0)
+        self._shadow(canvas, lean, self.FEET, 17.0, 5.0)
         for side in (-1.0, 1.0):
             self._put(canvas, lean, self.leg, side * 12.0,
                       17.0 + 2.5 * side * step, side * -24.0)
@@ -188,7 +190,7 @@ class SpiritArt(MonsterArt):
         flame, core, light = self.cold if state == IDLE else self.hot
         lift = -4.0 + 2.5 * wave
         grow = 1.14 + 0.08 * wave if state == ATTACK else 1.0
-        self._shadow(canvas, lean, 27.0, 13.5 - 1.4 * wave, 4.2)
+        self._shadow(canvas, lean, self.FEET, 13.5 - 1.4 * wave, 4.2)
         canvas.save()
         canvas.translate(0.0, lift)
         if not lean:
@@ -246,7 +248,7 @@ class SquidArt(MonsterArt):
         flare = 26.0 if state == ATTACK else 0.0
         squash = 0.04 * wave if state != ATTACK else 0.1 * abs(wave)
         hop = -2.5 * abs(wave) if state == MOVE else 0.0
-        self._shadow(canvas, lean, 27.0, 19.0, 5.4)
+        self._shadow(canvas, lean, self.FEET, 19.0, 5.4)
         canvas.save()
         canvas.translate(0.0, hop)
         for index, x in enumerate((-10.5, -3.6, 3.6, 10.5)):
@@ -277,6 +279,7 @@ class RaccoonArt(MonsterArt):
     # The big one: a raccoon as tall as three of the others, with a ringed
     # tail and claws.
     SPAN: float = 140.0
+    FEET: float = 100.0
     RATE: tuple[float, float, float] = (0.5, 1.2, 2.2)
 
     def __init__(self) -> None:
@@ -329,7 +332,7 @@ class RaccoonArt(MonsterArt):
         breathe = 0.025 * wave
         sway = 5.0 * wave if state == MOVE else 0.0
         raised = 1.0 if state == ATTACK else 0.0
-        self._shadow(canvas, lean, 100.0, 92.0, 18.0)
+        self._shadow(canvas, lean, self.FEET, 92.0, 18.0)
         # The tail, ringed: the rings are cut to its shape.
         canvas.save()
         canvas.translate(40.0, 78.0)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import sin, tau
+from math import hypot, sin, tau
 from random import uniform
 from typing import TYPE_CHECKING
 
@@ -33,6 +33,8 @@ if TYPE_CHECKING:
     from .kiventx.input import Controls
     from .level import Level
 
+# How fast he walks where he is led, in units a second.
+PACE: float = 170.0
 # Which way each facing looks.
 AHEAD: dict[str, tuple[int, int]] = {
     "down": (0, -1), "up": (0, 1), "left": (-1, 0), "right": (1, 0)}
@@ -40,8 +42,9 @@ AHEAD: dict[str, tuple[int, int]] = {
 
 class Player(Actor):
     __slots__ = ("acting", "busy", "controls", "costs", "energy", "exp",
-                 "facing", "health", "hero", "hurt_time", "level", "spell",
-                 "stats", "striking", "walk", "weapon", "weapon_box")
+                 "facing", "health", "hero", "hurt_time", "led", "led_x",
+                 "led_y", "level", "spell", "stats", "striking", "walk",
+                 "weapon", "weapon_box")
 
     def __init__(self, level: Level, x: float, y: float) -> None:
         self.hero: HeroRig = HeroRig(level.hero_art)
@@ -69,6 +72,10 @@ class Player(Actor):
         self.acting: float = 0.0
         self.hurt_time: float = 0.0
         self.striking: bool = False
+        # Led, he walks by himself to where his feet are at led_x, led_y.
+        self.led: bool = False
+        self.led_x: float = 0.0
+        self.led_y: float = 0.0
         # Where the walk is in its two steps, 0 to 1.
         self.walk: float = 0.0
         self.facing = "down"
@@ -101,6 +108,23 @@ class Player(Actor):
                 peak, self.energy + ENERGY_GAIN * self.stats[MAGIC] * dt)
             self.level.hud.energy = self.energy
 
+        if self.led:
+            # Straight there, through whatever stands in the way.
+            box = self.hitbox
+            dx = self.led_x - box.x - box.width / 2
+            dy = self.led_y - box.y
+            far = hypot(dx, dy)
+            pace = PACE * dt
+            if far <= pace:
+                self.shift(dx, dy)
+                self.led = False
+                self.walk = 0.0
+            else:
+                self.shift(dx / far * pace, dy / far * pace)
+                self.walk = (self.walk + STRIDES * dt * PACE
+                             / self.stats[SPEED]) % 1.0
+            return
+
         if self.busy > 0.0:
             self.busy -= dt
             if self.busy > 0.0:
@@ -125,6 +149,16 @@ class Player(Actor):
             self.walk = (self.walk + STRIDES * dt) % 1.0
         else:
             self.walk = 0.0
+
+    def lead(self, x: float, y: float, facing: str) -> None:
+        # From now on he walks by himself, looking `facing`, until his
+        # feet are at x, y: whatever he was doing is over.
+        self.led = True
+        self.led_x = x
+        self.led_y = y
+        self.facing = facing
+        self.busy = 0.0
+        self.striking = False
 
     def strike(self) -> None:
         # The weapon hits what is in a box ahead of the player, from the
@@ -152,7 +186,7 @@ class Player(Actor):
 
     def cast(self) -> None:
         spell = SPELLS[self.spell]
-        if self.busy > 0.0 or self.energy < spell.cost:
+        if self.busy > 0.0 or self.led or self.energy < spell.cost:
             return
         level = self.level
         if spell.name == "heal":

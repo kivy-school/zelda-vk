@@ -10,6 +10,7 @@ from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
 from .hall import Hall
+from .sky import Sky
 from .stage import AWAY
 
 if TYPE_CHECKING:
@@ -75,8 +76,8 @@ class Look:
 class Ground(GameSystem):
     # The layer under everything: the ground of the map. One pass of a
     # PySpirv shader over all the camera shows, which paints the sea, the
-    # shore and the land from masks Skia drew once, and the hall that
-    # `light()` gives it.
+    # shore and the land from masks Skia drew once, in the light of the
+    # sky that `under()` gives it, and the hall that `light()` gives it.
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -90,14 +91,21 @@ class Ground(GameSystem):
         self.canvas.add(self.masks)
         self.canvas.add(context)
         self._camera: GameView | None = None
-        # None, until there is one.
+        # None, and a morning that stays, until there are others.
         self.light(Hall())
+        self.under(Sky(1.0, 1.0, 0.25))
 
     def light(self, hall: Hall) -> None:
         # The hall to paint on the ground.
         self.hall: Hall = hall
         self._lit: int = hall.version
         hall.light(self.shader)
+
+    def under(self, sky: Sky) -> None:
+        # The sky whose light falls on the land.
+        self.sky: Sky = sky
+        self._hour: float = sky.time
+        sky.light(self.shader)
 
     def show(self, terrain: Terrain) -> None:
         # The ground to paint from now on.
@@ -125,13 +133,16 @@ class Ground(GameSystem):
         height = camera.height * scale
         look = self.look
         hall = self.hall
+        sky = self.sky
         if (left != look.left or bottom != look.bottom or width != look.width
-                or height != look.height or hall.version != self._lit):
+                or height != look.height or hall.version != self._lit
+                or sky.time != self._hour):
             look.left = left
             look.bottom = bottom
             look.width = width
             look.height = height
             self._lit = hall.version
+            self._hour = sky.time
             self.shader.update()
 
 
