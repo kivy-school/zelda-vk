@@ -4,6 +4,7 @@ import pyspirv.stdlib.fragment.sdf as sdf  # type: ignore
 from pyspirv.stdlib.fragment.noise import (  # type: ignore
     gradient_noise, value_noise)
 from pyspirv.stdlib.fragment.random import hash12  # type: ignore
+from pyspirv.stdlib.fragment.surface import bump  # type: ignore
 from hall import (  # type: ignore
     TORCH, Hall, Part, by_lamps, lamplight, met, returned, walled)
 
@@ -116,8 +117,7 @@ def carved(at: float2, hall: Hall) -> float3:
     deep = 1.0 - smoothstep(cut * 0.4, cut, off)
     lean = -out * clamp((far - ring) / cut, -1.0, 1.0) * deep
     # Twelve rays between the two outer ones.
-    turn = atan2(from_it.y, from_it.x) / 6.2832 * 12.0
-    aside = (fract(turn) - 0.5) / 12.0 * 6.2832 * far
+    aside = sdf.op_repeat_polar(from_it, 12.0).y
     between = smoothstep(wide * 0.72 + cut, wide * 0.72 + cut + 2.0, far) * (
         1.0 - smoothstep(wide - cut - 2.0, wide - cut, far))
     ray = (1.0 - smoothstep(cut * 0.3, cut * 0.8, abs(aside))) * between
@@ -151,7 +151,8 @@ def paved(level: float2, unit: float,
     cut = carved(at, hall)
     color = mix(color, color * 0.55, cut.z)
     lean = lie.yz + (worn * 0.6 + cut.xy) * top
-    return (color, normalize(float3(-lean, 1.0)), float3(at, lie.x))
+    return (color, bump(float3(0.0, 0.0, 1.0), lean, 1.0),
+            float3(at, lie.x))
 
 
 def coursed(along: float, up: float, full: float) -> tuple[float3, float3]:
@@ -200,7 +201,7 @@ def capped(at: float2) -> tuple[float3, float3]:
     color = mix(STONE, STONE_LIGHT, seed) * (
         0.9 + 0.2 * value_noise(at * 0.07))
     color = mix(JOINT, color, 0.2 + 0.8 * smoothstep(0.0, 0.5, block.x))
-    return color, normalize(float3(-block.yz * 2.0, 1.0))
+    return color, bump(float3(0.0, 0.0, 1.0), block.yz, 2.0)
 
 
 def torch(color: float3, along: float, up: float, seed: float,

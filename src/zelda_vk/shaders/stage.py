@@ -1,5 +1,7 @@
 from pyspirv import *  # type: ignore
 import pyspirv.stdlib.fragment.light as light  # type: ignore
+from pyspirv.stdlib.fragment.color import desaturate  # type: ignore
+from pyspirv.stdlib.fragment.surface import bump  # type: ignore
 from hall import (  # type: ignore
     BACK, Hall, Part, by_lamps, met, past_rounds, past_walls, strength)
 from sun import lighted  # type: ignore
@@ -25,9 +27,8 @@ STEEP = 3.6
 # A picture is seen from the south and from above, as much of the one as
 # of the other.
 ASKEW = 0.7071
-# How bright a colour is, and how much of a lamp's colour is taken from
-# its light on what stands there: it keeps more of its own.
-BRIGHT = float3(0.3, 0.5, 0.2)
+# How much of a lamp's colour is taken from its light on what stands
+# there: it keeps more of its own.
 PLAIN = 0.45
 # How much light a colour takes at most.
 MOST = 1.05
@@ -35,7 +36,7 @@ MOST = 1.05
 TURN = 0.55
 # Of a lamp's light, what comes back from the edge of a body that is
 # turned to it, in the lamp's own colour.
-RIM = 0.3
+RIM = 0.6
 
 QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
@@ -118,12 +119,12 @@ def fragment(at: float2, lean: float2, leans: float, world: float2,
         rise = (way.rg - HALF * way.a) * STEEP
         lit = lighted(own, rise)
     if foot.z > 0.0:
-        toward = normalize(float3(-rise, 1.0))
+        toward = bump(float3(0.0, 0.0, 1.0), rise, 1.0)
         facing = float3(toward.x, ASKEW * (toward.y - toward.z),
                         ASKEW * (toward.y + toward.z))
         place = float3(world.x, foot.y, high)
         # Where a body turns away from the eye, at its edge.
-        edge = smoothstep(0.3, 1.1, length(rise))
+        edge = light.fresnel(toward, 0.0, 1.0)
         seen = [seen_a.x, seen_a.y, seen_a.z, seen_a.w,
                 seen_b.x, seen_b.y, seen_b.z, seen_b.w,
                 seen_c.x, seen_c.y, seen_c.z, seen_c.w,
@@ -143,7 +144,7 @@ def fragment(at: float2, lean: float2, leans: float, world: float2,
                 lit = smoothstep(0.0, TURN, dot(facing, to / max(far, 1.0e-4)))
                 glow += bright * (lit + BACK)
                 gleam += bright * (lit * edge)
-        glow = mix(glow, float3(dot(glow, BRIGHT)), PLAIN)
+        glow = desaturate(glow, PLAIN)
         # No more of it than MOST: a colour in much light stays its own,
         # and does not go white.
         glow = MOST * light.tonemap_exposure(glow, 1.0 / MOST)
