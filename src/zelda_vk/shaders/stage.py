@@ -1,5 +1,7 @@
 from pyspirv import *  # type: ignore
-from light import lighted  # type: ignore
+from hall import (  # type: ignore
+    Hall, Part, by_lamps, indoors, met, past_rounds, past_walls, shone)
+from sun import lighted  # type: ignore
 
 # Everything that stands on the map, drawn in one go: each is a rectangle of
 # the world that shows a rectangle of the sheet Skia drew the pictures on.
@@ -8,10 +10,22 @@ from light import lighted  # type: ignore
 #
 # What has a body has a second picture on the sheet, of how it leans: red
 # is how much it rises to the right, green how much up the picture, HALF
-# of either is flat. The light falls on its colours by that.
+# of either is flat. The light falls on its colours by that. Blue is what
+# gives light itself: no dark takes its colours.
+#
+# In the daylight the sun lights it. In a hall the lamps do, each from
+# where it is, as far as the walls and the round things let it through to
+# where this one stands; and a wall that stands before it hides it.
 HALF = 0.50196
 # How much it rises where the picture says all it can.
 STEEP = 3.6
+# A picture is seen from the south and from above, as much of the one as
+# of the other.
+ASKEW = 0.7071
+# How bright a colour is, and how much of a lamp's colour is taken from
+# its light on what stands there: it keeps more of its own.
+BRIGHT = float3(0.3, 0.5, 0.2)
+PLAIN = 0.4
 
 QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
@@ -21,6 +35,7 @@ class Stand:
     place: float4   # left, bottom, width, height, in units of the world
     cell: float4    # left, top, width, height of its picture, 0 to 1
     relief: float4  # the same of its lean picture; no width: it has none
+    foot: float4    # where it stands on the ground: x and y
 
 
 class Seen:
@@ -28,10 +43,16 @@ class Seen:
     at: float2
     lean: float2    # where in the picture of how it leans
     leans: float    # 1 where there is one
+    world: float2   # where on the map
+    foot: float3    # where it stands, and how much in the dark of the hall
+    seen_a: float4  # how much of each lamp is seen from there
+    seen_b: float4
+    seen_c: float4
+    seen_d: float4
 
 
 def vertex(vertex_index: int, instance_index: int, resolution: float2,
-           stands: list[Stand]) -> Seen:
+           stands: list[Stand], hall: Hall, parts: list[Part]) -> Seen:
     view = stands[0].place
     sheet = stands[0].cell.xy
     stand = stands[instance_index + 1]
@@ -46,17 +67,62 @@ def vertex(vertex_index: int, instance_index: int, resolution: float2,
     texel = floor(stand.cell.xy * sheet + 0.5) + across * stand.cell.zw * sheet
     lean = (floor(stand.relief.xy * sheet + 0.5)
             + across * stand.relief.zw * sheet)
+    # The lamps of the hall, for one that stands in it.
+    foot = stand.foot.xy
+    dark = indoors(hall, foot)
+    seen = [1.0] * 16
+    if dark > 0.0:
+        first = int(hall.count.x)
+        for index in range(int(hall.count.y)):
+            lamp = parts[first + index].place.xy
+            seen[index] = past_walls(parts, hall, foot, lamp) * past_rounds(
+                parts, hall, foot, lamp, foot)
     return Seen(float4(spot / resolution * 2.0 - 1.0, 0.0, 1.0),
                 at=float2(texel.x / sheet.x, 1.0 - texel.y / sheet.y),
                 lean=float2(lean.x / sheet.x, 1.0 - lean.y / sheet.y),
-                leans=step(1.0e-6, stand.relief.z))
+                leans=step(1.0e-6, stand.relief.z),
+                world=view.xy + spot / scale,
+                foot=float3(foot, dark),
+                seen_a=float4(seen[0], seen[1], seen[2], seen[3]),
+                seen_b=float4(seen[4], seen[5], seen[6], seen[7]),
+                seen_c=float4(seen[8], seen[9], seen[10], seen[11]),
+                seen_d=float4(seen[12], seen[13], seen[14], seen[15]))
 
 
-def fragment(at: float2, lean: float2, leans: float,
-             pictures: Texture) -> float4:
+def fragment(at: float2, lean: float2, leans: float, world: float2,
+             foot: float3, seen_a: float4, seen_b: float4, seen_c: float4,
+             seen_d: float4, time: float, pictures: Texture, hall: Hall,
+             parts: list[Part]) -> float4:
     color = pictures(at)
+    if color.a <= 0.004:
+        return color
+    high = max(world.y - foot.y, 0.0)
+    if hall.state.y > 0.0 and met(parts, hall, world).high > high + 0.5:
+        # A wall stands before it.
+        return float4(0.0)
     way = pictures(lean)
-    if leans > 0.5 and color.a > 0.004:
+    own = color.rgb / color.a
+    rise = float2(0.0)
+    lit = own
+    if leans > 0.5:
         rise = (way.rg - HALF * way.a) * STEEP
-        color = float4(lighted(color.rgb / color.a, rise) * color.a, color.a)
-    return color
+        lit = lighted(own, rise)
+    if foot.z > 0.0:
+        toward = normalize(float3(-rise, 1.0))
+        facing = float3(toward.x, ASKEW * (toward.y - toward.z),
+                        ASKEW * (toward.y + toward.z))
+        place = float3(world.x, foot.y, high)
+        seen = [seen_a.x, seen_a.y, seen_a.z, seen_a.w,
+                seen_b.x, seen_b.y, seen_b.z, seen_b.w,
+                seen_c.x, seen_c.y, seen_c.z, seen_c.w,
+                seen_d.x, seen_d.y, seen_d.z, seen_d.w]
+        glow = float3(0.0)
+        first = int(hall.count.x)
+        for index in range(int(hall.count.y)):
+            glow += shone(parts[first + index], index, time, place, facing,
+                          0.2) * seen[index]
+        glow = mix(glow, float3(dot(glow, BRIGHT)), PLAIN)
+        # What gives light itself keeps its colours.
+        shines = way.b * step(0.5, leans)
+        lit = mix(lit, mix(by_lamps(own, glow), own, shines), foot.z)
+    return float4(lit * color.a, color.a)

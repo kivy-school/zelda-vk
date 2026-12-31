@@ -53,6 +53,18 @@ def white() -> skia.Paint:
         0xFFFFFFFF, skia.BlendMode.kSrcATop))
 
 
+# In the picture of how bodies lean, the colour of what gives light
+# itself: flat, and all its blue.
+SHINES: int = 0xFF8080FF
+
+
+def shining() -> skia.Paint:
+    # For a layer: what is drawn in it comes out as what gives light
+    # itself, in its own shape.
+    return skia.Paint(ColorFilter=skia.ColorFilters.Blend(
+        SHINES, skia.BlendMode.kSrcATop))
+
+
 def oval(x: float, y: float, radius_x: float, radius_y: float) -> skia.Path:
     path = skia.Path()
     path.addOval(skia.Rect.MakeLTRB(
@@ -173,7 +185,9 @@ def union(path: skia.Path, other: skia.Path) -> skia.Path:
 # is how much it rises to the right, green how much up the picture, a half
 # of either is flat. A body is round as far in from its sides as it is
 # large, and no further than REACH: its red falls from its left side to
-# its right one, its green rises from its top to its bottom.
+# its right one, its green rises from its top to its bottom. Blue is what
+# gives light itself, a flame: where lamps light the picture, no dark
+# takes its colours.
 REACH: float = 50.0
 # How much of all the picture can say the lean at a side is: the rest is
 # for a body that is turned.
@@ -332,3 +346,17 @@ class Body:
             paint = self.lean
             paint.setColorFilter(turned(canvas))
             canvas.drawPath(self.path, paint)
+
+
+class Shining:
+    # A shape that gives light itself, a flame: in its colours, and with
+    # `lean`, for the light, as what no dark falls on.
+    __slots__ = ("fill", "glows", "path")
+
+    def __init__(self, path: skia.Path, fill: skia.Paint) -> None:
+        self.path: skia.Path = path
+        self.fill: skia.Paint = fill
+        self.glows: skia.Paint = flat(SHINES)
+
+    def draw(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        canvas.drawPath(self.path, self.glows if lean else self.fill)

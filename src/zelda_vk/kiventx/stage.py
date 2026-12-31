@@ -11,6 +11,8 @@ from kivy_vk_skia import SkiaPyCanvas
 from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
+from .hall import Hall
+
 if TYPE_CHECKING:
     from kivent_core.systems.gameview import GameView
     from kivent_core.systems.position_systems import PositionComponent2D
@@ -149,7 +151,7 @@ class Stand:
     # (0, 0) where the entity is. `drop` is how far below that it stands
     # on the ground: what stands lower is drawn over what stands higher.
     # KivEnt sets `picture` and what else the entity was made with.
-    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f")
+    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f 2f 8x")
 
     __slots__ = ("_id", "drop", "entity_id", "foot", "hidden", "picture",
                  "position", "x", "y")
@@ -172,14 +174,16 @@ class Stand:
         relief = picture.relief
         buffer.pack(
             self.PACKED, self.x, self.y, picture.width, picture.height,
-            *picture.cell, *(_NONE if relief is None else relief.cell))
+            *picture.cell, *(_NONE if relief is None else relief.cell),
+            self.position.x, self.foot)
 
 
 class Scene:
     # The input of the stage's shader: what the camera shows of the world,
     # how large the sheet is in pixels, and the stands that are in sight,
     # from the back to the front.
-    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f")
+    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 2f 40x")
+    NONE: ClassVar[struct.Struct] = struct.Struct("<64x")
 
     def __init__(self) -> None:
         self.left: float = 0.0
@@ -196,12 +200,12 @@ class Scene:
     def pack(self, buffer: ShaderBuffer) -> None:
         buffer.pack(
             self.HEAD, self.left, self.bottom, self.width, self.height,
-            self.sheet_width, self.sheet_height, 0.0, 0.0, *_NONE)
+            self.sheet_width, self.sheet_height)
         for stand in self.shown:
             stand.pack(buffer)
         if not self.shown:
             # A list of nothing is no list: one that takes up no room.
-            buffer.pack(self.HEAD, *_NONE, *_NONE, *_NONE)
+            buffer.pack(self.NONE)
 
 
 class Stage(GameSystem):
@@ -209,7 +213,7 @@ class Stage(GameSystem):
     # grows and lies there, and who walks among it. Skia draws each
     # picture once, on one sheet; a shader of PySpirv's puts the stands
     # the camera shows on the screen in one draw, those further back
-    # first.
+    # first. In a hall its lamps light them: `light()` says which.
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -224,6 +228,13 @@ class Stage(GameSystem):
         self.canvas.add(self.sheet)
         self.canvas.add(context)
         self._camera: GameView | None = None
+        # None, until there is one.
+        self.light(Hall())
+
+    def light(self, hall: Hall) -> None:
+        # The hall whose lamps light what stands in it.
+        self.hall: Hall = hall
+        hall.light(self.shader)
 
     def _update(self, dt: float) -> None:
         # Once a frame, not in steps of a fixed length.

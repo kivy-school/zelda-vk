@@ -9,6 +9,7 @@ from .art.props import grass, objects
 from .art.terrain import Terrain
 from .art.weapons import WeaponArt
 from .kiventx.grid import Grid
+from .kiventx.hall import Hall
 from .kiventx.rect import Rect
 from .kiventx.tile import Tile
 from .kiventx.util import import_csv_layout
@@ -32,6 +33,7 @@ from .settings import (
     TILE_SIZE,
     WEAPONS,
 )
+from .temple import Temple
 
 if TYPE_CHECKING:
     from kivent_core.gameworld import GameWorld
@@ -93,6 +95,13 @@ class Level:
 
         self.load_graphics()
         self.create_map()
+        # The temple of the raccoon's island, under the sand until the
+        # raccoon has fallen: the ground paints it, and its lamps light
+        # whoever stands in it.
+        hall = Hall()
+        self.ground.light(hall)
+        self.stage.light(hall)
+        self.temple: Temple = Temple(self, hall)
         self.stage.sheet.lay_out()
         self.show_stats()
 
@@ -181,6 +190,7 @@ class Level:
         for monster in self.monsters:
             if monster.alive:
                 monster.update(dt)
+        self.temple.update(dt)
         self.effects.advance(dt)
         self.follow()
 
@@ -243,6 +253,7 @@ class Level:
             monster.reset()
         for flame in self.flames:
             flame.time = 0.0
+        self.temple.reset()
         self.effects.clear()
         self.player.reset()
         self.player.place(*self.start)

@@ -49,6 +49,11 @@ class Monster(Actor):
         self.place(self.home_x, self.home_y)
         self.look.pose(IDLE, 0.0, False)
 
+    def sleep(self) -> None:
+        # Not there, until `reset()` wakes it where it lives.
+        self.alive = False
+        self.stand.hidden = True
+
     def update(self, dt: float) -> None:
         level = self.level
         player = level.player

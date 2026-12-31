@@ -1,5 +1,7 @@
 from pyspirv import *  # type: ignore
-from light import lighted  # type: ignore
+from hall import Hall, Part  # type: ignore
+from sun import lighted  # type: ignore
+from temple import built  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
@@ -413,7 +415,7 @@ def planks(spot: float2, bridge: float4, soft: float) -> float3:
 
 
 def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
-             ground: Ground) -> float4:
+             ground: Ground, hall: Hall, parts: list[Part]) -> float4:
     # Units of the world in a pixel, and what that is across a mask's edge.
     unit = ground.view.z / resolution.x
     soft = SLOPE * unit * 0.75
@@ -489,4 +491,5 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     crossed = within(spot, ground.bridge, reach)
     if crossed > 0.0:
         color = mix(color, planks(spot, ground.bridge, reach), crossed)
-    return float4(color, 1.0)
+    # And what came out of the ground.
+    return float4(built(color, spot, time, hall, parts), 1.0)

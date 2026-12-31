@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from math import cos, pi, sin
+from math import cos, pi, sin, tau
 
 import skia
 
 from .ink import (
-    Form, Points, Shape, Tone, blob, both, box, curves, cut, flat, glow, line,
-    moved, oval, poly, union)
+    Form, Points, Shape, Shining, Tone, blob, both, box, curves, cut, flat,
+    glow, line, moved, oval, poly, union)
 
 LIME: Tone = (0xFFD3EC78, 0xFFA6D452, 0xFF76B040, 0xFF3D6E2A)
 LEAF: Tone = (0xFFA6DC72, 0xFF74BE58, 0xFF4D9648, 0xFF2A5E32)
@@ -22,6 +22,7 @@ STONE: Tone = (0xFFB9C5AC, 0xFF909E89, 0xFF6A796C, 0xFF3E4A44)
 MOSS: Tone = (0xFFAED672, 0xFF82B350, 0xFF5D8E3E, 0xFF3A6230)
 PETAL: Tone = (0xFFFFFFFF, 0xFFFFF7EA, 0xFFE9D6C4, 0xFFA08672)
 GOLD: Tone = (0xFFFFEBAE, 0xFFF8C652, 0xFFD69430, 0xFF8A5616)
+IRON: Tone = (0xFF9A93A6, 0xFF696377, 0xFF474254, 0xFF25212F)
 DARK: int = 0xFF2A1D38
 SHADOW: int = 0x66101828
 
@@ -333,6 +334,59 @@ class Lantern(PropArt):
         canvas.scale(26.0, 26.0)
         canvas.drawCircle(0.0, 0.0, 1.0, self.light)
         canvas.restore()
+
+
+class Brazier(PropArt):
+    # A bowl of iron on a foot of stone, and the fire that burns in it:
+    # `phase` is where its flames are in their dance, 0 to 1.
+    WIDTH: float = 64.0
+    SIZE: tuple[float, float, float] = (48.0, 122.0, 12.0)
+    # Each tongue of the fire: where it stands in the bowl, how large it
+    # is, and how often it rises and how often it sways in one dance.
+    TONGUES: tuple[tuple[float, float, int, int], ...] = (
+        (-10.0, 0.72, 2, 3), (9.0, 0.8, 3, 2), (0.0, 1.0, 1, 2))
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts = [
+            Form(box(-17.0, -14.0, 34.0, 12.0, 4.0), STONE, 2.0, 5.0, 1.6),
+            Form(box(-6.5, -38.0, 13.0, 27.0, 3.0), STONE, 1.8, 4.0, 1.5),
+            Form(blob([(-27, -53), (27, -53), (19, -37), (0, -33), (-19, -37)],
+                      (0, 1)), IRON, 2.4, 7.0, 1.7),
+            Form(oval(0.0, -53.0, 27.0, 6.5), IRON, 1.2, 0.0, 1.5, 0.0),
+            Shining(oval(0.0, -53.0, 22.0, 4.6), flat(0xFFFF8A2A)),
+            Shining(oval(-4.0, -53.6, 12.0, 2.6), flat(0xFFFFD36A)),
+        ]
+        tongue = blob([(0, -40), (6.5, -24), (10.5, -8), (6, 2), (-6, 2),
+                       (-10.5, -8), (-5.5, -22)], (0,))
+        self.flames: tuple[Shining, Shining, Shining] = (
+            Shining(tongue, flat(0xFFFF6420)),
+            Shining(tongue, flat(0xFFFFB13A)),
+            Shining(tongue, flat(0xFFFFF2B6)))
+        self.light: skia.Paint = glow(0x78FFB45A, 1.0)
+
+    def draw(self, canvas: skia.Canvas, lean: bool = False,
+             phase: float = 0.0) -> None:
+        self._shadow(canvas, lean, 36.0, 9.0)
+        if not lean:
+            canvas.save()
+            canvas.translate(0.0, -70.0)
+            canvas.scale(44.0, 44.0)
+            canvas.drawCircle(0.0, 0.0, 1.0, self.light)
+            canvas.restore()
+        super().draw(canvas, lean)
+        for index, (x, size, rises, sways) in enumerate(self.TONGUES):
+            wave = sin(tau * (phase * rises + index * 0.37))
+            canvas.save()
+            canvas.translate(x, -52.0)
+            canvas.skew(0.2 * sin(tau * (phase * sways + index * 0.21)), 0.0)
+            canvas.scale(size * (1.0 - 0.07 * wave),
+                         size * (1.0 + 0.17 * wave))
+            for flame in self.flames:
+                flame.draw(canvas, lean)
+                canvas.translate(0.0, -1.0)
+                canvas.scale(0.62, 0.66)
+            canvas.restore()
 
 
 class Sitter(PropArt):

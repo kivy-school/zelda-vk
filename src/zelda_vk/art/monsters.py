@@ -5,7 +5,8 @@ from math import cos, sin, tau
 import skia
 
 from .ink import (
-    Form, Shape, Tone, blob, box, curve, flat, glow, line, oval, poly, white)
+    Form, Shape, Shining, Tone, blob, box, curve, flat, glow, line, oval,
+    poly, shining, white)
 
 # What a monster is doing, as its rig is told.
 IDLE: int = 0
@@ -35,17 +36,17 @@ class MonsterArt:
 
     def __init__(self) -> None:
         self.flash: skia.Paint = white()
+        self.shine: skia.Paint = shining()
         self.ground: skia.Paint = glow(SHADOW, 1.0)
 
     def draw(self, canvas: skia.Canvas, lean: bool, state: int, phase: float,
              flash: bool) -> None:
         # `phase` is where the movement is, 0 to 1. `flash` draws it white.
         # With `lean` no colours are drawn: for the light, how its bodies
-        # lean, and nothing when it is white: that has no shade.
-        if lean and flash:
-            return
+        # lean. White has no shade: it is drawn as what gives light itself.
         if flash:
-            canvas.saveLayer(None, self.flash)
+            canvas.saveLayer(None, self.shine if lean else self.flash)
+            lean = False
         self.paint(canvas, lean, state, phase)
         if flash:
             canvas.restore()
@@ -174,6 +175,8 @@ class SpiritArt(MonsterArt):
             Shape(core, flat(0xFFFFEE9C)),
             glow(0x80FFB85A, 1.0))
         self.light: skia.Path = oval(0, 0, 1, 1)
+        # A flame gives light itself.
+        self.fire: Shining = Shining(flame, flat(0))
         self.eye: Shape = Shape(box(-1.6, -3.2, 3.2, 6.4, 1.6), flat(DARK))
         self.glare: Shape = Shape(
             poly([(-3.4, -3.4), (3.4, -0.6), (3.4, 3.2), (-3.4, 3.2)]),
@@ -199,9 +202,12 @@ class SpiritArt(MonsterArt):
         canvas.translate(0.0, 19.0)
         canvas.skew(0.16 * wave, 0.0)
         canvas.translate(0.0, -19.0)
-        flame.draw(canvas, lean)
-        canvas.scale(1.0, 0.92 + 0.1 * cos(phase * 2.0 * tau), )
-        core.draw(canvas, lean)
+        if lean:
+            self.fire.draw(canvas, True)
+        else:
+            flame.draw(canvas)
+            canvas.scale(1.0, 0.92 + 0.1 * cos(phase * 2.0 * tau), )
+            core.draw(canvas)
         canvas.restore()
         for side in (-1.0, 1.0):
             if state == IDLE:

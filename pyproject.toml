@@ -14,8 +14,9 @@ zelda_vk = "zelda_vk:main"
 
 # PySpirv's build backend: `uv sync` compiles each shader below into the
 # source tree, beside the code that loads it; `uv build` puts it in the wheel.
+# Its standard library has the lights and shadows of the temple.
 [build-system]
-requires = ["pyspirv"]
+requires = ["pyspirv", "pyspirv-stdlib"]
 build-backend = "pyspirv_builder"
 
 # Skia's pictures are top row first.
@@ -47,6 +48,7 @@ target = "graphics"
 dev = [
     "ksproject>=0.0.3",
     "pyspirv>=0.0.1",
+    "pyspirv-stdlib>=0.0.1",
 ]
 
 

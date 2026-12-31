@@ -9,6 +9,7 @@ from kivy_vk_skia import SkiaPyCanvas
 from kivy_vk.graphics.vk_instructions import (
     VkDraw, VkRenderContext, VkShader)
 
+from .hall import Hall
 from .stage import AWAY
 
 if TYPE_CHECKING:
@@ -74,7 +75,8 @@ class Look:
 class Ground(GameSystem):
     # The layer under everything: the ground of the map. One pass of a
     # PySpirv shader over all the camera shows, which paints the sea, the
-    # shore and the land from masks Skia drew once.
+    # shore and the land from masks Skia drew once, and the hall that
+    # `light()` gives it.
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -88,6 +90,14 @@ class Ground(GameSystem):
         self.canvas.add(self.masks)
         self.canvas.add(context)
         self._camera: GameView | None = None
+        # None, until there is one.
+        self.light(Hall())
+
+    def light(self, hall: Hall) -> None:
+        # The hall to paint on the ground.
+        self.hall: Hall = hall
+        self._lit: int = hall.version
+        hall.light(self.shader)
 
     def show(self, terrain: Terrain) -> None:
         # The ground to paint from now on.
@@ -114,12 +124,14 @@ class Ground(GameSystem):
         width = camera.width * scale
         height = camera.height * scale
         look = self.look
+        hall = self.hall
         if (left != look.left or bottom != look.bottom or width != look.width
-                or height != look.height):
+                or height != look.height or hall.version != self._lit):
             look.left = left
             look.bottom = bottom
             look.width = width
             look.height = height
+            self._lit = hall.version
             self.shader.update()
 
 

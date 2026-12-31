@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
     from .art.hero import HeroArt
     from .art.monsters import MonsterArt
-    from .art.props import PropArt
+    from .art.props import Brazier, PropArt
 
 
 class PropPicture(Picture):
@@ -24,6 +24,27 @@ class PropPicture(Picture):
 
     def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
         self.art.draw(canvas, lean)
+
+
+class BrazierRig(PropPicture):
+    # A fire that burns: drawn again when `burn()` moves its flames on,
+    # and not otherwise.
+    STEPS: int = 24
+
+    def __init__(self, art: Brazier) -> None:
+        super().__init__(art)
+        self.fire: Brazier = art
+        self.step: int = 0
+
+    def burn(self, phase: float) -> None:
+        # `phase` is where the flames are in their dance, 0 to 1.
+        step = int(phase * self.STEPS) % self.STEPS
+        if step != self.step:
+            self.step = step
+            self.redraw()
+
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self.fire.draw(canvas, lean, self.step / self.STEPS)
 
 
 class HeroRig(Picture):

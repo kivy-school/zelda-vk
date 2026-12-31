@@ -4,7 +4,7 @@ import skia
 
 from .ink import (
     Body, Form, Points, Shape, Tone, blob, both, box, curves, cut, flat,
-    glow, grown, line, moved, oval, union, white)
+    glow, grown, line, moved, oval, shining, union, white)
 from .weapons import WeaponArt
 
 ROBE: Tone = (0xFF7FADF7, 0xFF4676DE, 0xFF2E50B0, 0xFF1B2D75)
@@ -104,6 +104,7 @@ class HeroArt:
     def __init__(self, weapons: tuple[WeaponArt, ...]) -> None:
         self.weapons: tuple[WeaponArt, ...] = weapons
         self.flash: skia.Paint = white()
+        self.shine: skia.Paint = shining()
         self.trail: skia.Paint = line(9.0, 0x90FFFFFF)
         self.trail.setStrokeCap(skia.Paint.kButt_Cap)
         self.trail_core: skia.Paint = line(3.0, 0xE0FFFFFF)
@@ -226,12 +227,11 @@ class HeroArt:
         # standing. `strike` is how far an attack or a spell has got, 0 to
         # 1, and below 0 when there is none; `weapon` is which one is
         # held, below 0 for none. `flash` draws it all white. With `lean`
-        # no colours are drawn: for the light, how his bodies lean, and
-        # nothing when he is white: that has no shade.
-        if lean and flash:
-            return
+        # no colours are drawn: for the light, how his bodies lean. White
+        # has no shade: it is drawn as what gives light itself.
         if flash:
-            canvas.saveLayer(None, self.flash)
+            canvas.saveLayer(None, self.shine if lean else self.flash)
+            lean = False
         if not lean:
             canvas.save()
             canvas.translate(0.0, 27.4)
