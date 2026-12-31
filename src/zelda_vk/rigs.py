@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 
     from .art.hero import HeroArt
     from .art.monsters import MonsterArt
-    from .art.props import Brazier, PropArt
+    from .art.props import Brazier, PropArt, Shrine
 
 
 class PropPicture(Picture):
@@ -45,6 +45,27 @@ class BrazierRig(PropPicture):
 
     def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
         self.fire.draw(canvas, lean, self.step / self.STEPS)
+
+
+class ShrineRig(PropPicture):
+    # The small temple as much out of the ground as it is now: drawn
+    # again when `rise()` brings more of it up, and not otherwise.
+    STEPS: int = 150
+
+    def __init__(self, art: Shrine) -> None:
+        super().__init__(art)
+        self.shrine: Shrine = art
+        self.step: int = 0
+
+    def rise(self, part: float) -> None:
+        # `part` is how much of it stands out of the ground, 0 to 1.
+        step = round(part * self.STEPS)
+        if step != self.step:
+            self.step = step
+            self.redraw()
+
+    def paint(self, canvas: skia.Canvas, lean: bool = False) -> None:
+        self.shrine.draw(canvas, lean, self.step / self.STEPS)
 
 
 class HeroRig(Picture):

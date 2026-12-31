@@ -10,30 +10,39 @@ if TYPE_CHECKING:
 class Grid:
     # The solid tiles of a map, kept by the squares they touch: whoever
     # moves is checked against the few around it, not against all of them.
-    __slots__ = ("cells", "columns", "rows", "size")
+    # Its first square has its bottom left corner at `left`, `bottom` of
+    # the world.
+    __slots__ = ("bottom", "cells", "columns", "left", "rows", "size")
 
-    def __init__(self, columns: int, rows: int, size: int) -> None:
+    def __init__(self, columns: int, rows: int, size: int,
+                 left: float = 0.0, bottom: float = 0.0) -> None:
         self.columns: int = columns
         self.rows: int = rows
         self.size: int = size
+        self.left: float = left
+        self.bottom: float = bottom
         self.cells: list[list[Tile]] = [[] for _ in range(columns * rows)]
 
     def add(self, tile: Tile) -> None:
         size = self.size
         columns = self.columns
-        last_column = min(int((tile.x + tile.width - 0.01) // size), columns - 1)
-        last_row = min(int((tile.y + tile.height - 0.01) // size), self.rows - 1)
-        for row in range(max(int(tile.y // size), 0), last_row + 1):
-            for column in range(max(int(tile.x // size), 0), last_column + 1):
+        x = tile.x - self.left
+        y = tile.y - self.bottom
+        last_column = min(int((x + tile.width - 0.01) // size), columns - 1)
+        last_row = min(int((y + tile.height - 0.01) // size), self.rows - 1)
+        for row in range(max(int(y // size), 0), last_row + 1):
+            for column in range(max(int(x // size), 0), last_column + 1):
                 self.cells[row * columns + column].append(tile)
 
     def remove(self, tile: Tile) -> None:
         size = self.size
         columns = self.columns
-        last_column = min(int((tile.x + tile.width - 0.01) // size), columns - 1)
-        last_row = min(int((tile.y + tile.height - 0.01) // size), self.rows - 1)
-        for row in range(max(int(tile.y // size), 0), last_row + 1):
-            for column in range(max(int(tile.x // size), 0), last_column + 1):
+        x = tile.x - self.left
+        y = tile.y - self.bottom
+        last_column = min(int((x + tile.width - 0.01) // size), columns - 1)
+        last_row = min(int((y + tile.height - 0.01) // size), self.rows - 1)
+        for row in range(max(int(y // size), 0), last_row + 1):
+            for column in range(max(int(x // size), 0), last_column + 1):
                 self.cells[row * columns + column].remove(tile)
 
     def find(self, box: Rect, kind: str) -> Tile | None:
@@ -43,10 +52,12 @@ class Grid:
         cells = self.cells
         right = box.x + box.width
         top = box.y + box.height
-        first_column = max(int(box.x // size), 0)
-        last_column = min(int(right // size), columns - 1)
-        last_row = min(int(top // size), self.rows - 1)
-        for row in range(max(int(box.y // size), 0), last_row + 1):
+        left = self.left
+        bottom = self.bottom
+        first_column = max(int((box.x - left) // size), 0)
+        last_column = min(int((right - left) // size), columns - 1)
+        last_row = min(int((top - bottom) // size), self.rows - 1)
+        for row in range(max(int((box.y - bottom) // size), 0), last_row + 1):
             for column in range(first_column, last_column + 1):
                 for tile in cells[row * columns + column]:
                     if (tile.kind == kind
@@ -61,10 +72,13 @@ class Grid:
         columns = self.columns
         cells = self.cells
         top = box.y + box.height
-        first_column = max(int(box.x // size), 0)
-        last_column = min(int((box.x + box.width) // size), columns - 1)
-        last_row = min(int(top // size), self.rows - 1)
-        for row in range(max(int(box.y // size), 0), last_row + 1):
+        left = self.left
+        bottom = self.bottom
+        first_column = max(int((box.x - left) // size), 0)
+        last_column = min(
+            int((box.x + box.width - left) // size), columns - 1)
+        last_row = min(int((top - bottom) // size), self.rows - 1)
+        for row in range(max(int((box.y - bottom) // size), 0), last_row + 1):
             for column in range(first_column, last_column + 1):
                 for tile in cells[row * columns + column]:
                     if (box.x < tile.x + tile.width
@@ -80,10 +94,13 @@ class Grid:
         columns = self.columns
         cells = self.cells
         right = box.x + box.width
-        first_column = max(int(box.x // size), 0)
-        last_column = min(int(right // size), columns - 1)
-        last_row = min(int((box.y + box.height) // size), self.rows - 1)
-        for row in range(max(int(box.y // size), 0), last_row + 1):
+        left = self.left
+        bottom = self.bottom
+        first_column = max(int((box.x - left) // size), 0)
+        last_column = min(int((right - left) // size), columns - 1)
+        last_row = min(
+            int((box.y + box.height - bottom) // size), self.rows - 1)
+        for row in range(max(int((box.y - bottom) // size), 0), last_row + 1):
             for column in range(first_column, last_column + 1):
                 for tile in cells[row * columns + column]:
                     if (box.x < tile.x + tile.width and tile.x < right

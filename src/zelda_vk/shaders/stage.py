@@ -1,6 +1,6 @@
 from pyspirv import *  # type: ignore
 from hall import (  # type: ignore
-    Hall, Part, by_lamps, indoors, met, past_rounds, past_walls, shone)
+    BACK, Hall, Part, by_lamps, met, past_rounds, past_walls, strength)
 from sun import lighted  # type: ignore
 
 # Everything that stands on the map, drawn in one go: each is a rectangle of
@@ -13,9 +13,11 @@ from sun import lighted  # type: ignore
 # of either is flat. The light falls on its colours by that. Blue is what
 # gives light itself: no dark takes its colours.
 #
-# In the daylight the sun lights it. In a hall the lamps do, each from
+# In the daylight the sun lights it. In the temple the lamps do, each from
 # where it is, as far as the walls and the round things let it through to
-# where this one stands; and a wall that stands before it hides it.
+# where this one stands: the side of a body that is turned to a lamp is in
+# its light, the other in the dark. And a wall that stands before it hides
+# it.
 HALF = 0.50196
 # How much it rises where the picture says all it can.
 STEEP = 3.6
@@ -25,7 +27,14 @@ ASKEW = 0.7071
 # How bright a colour is, and how much of a lamp's colour is taken from
 # its light on what stands there: it keeps more of its own.
 BRIGHT = float3(0.3, 0.5, 0.2)
-PLAIN = 0.4
+PLAIN = 0.45
+# How much light a colour takes at most.
+MOST = 1.05
+# How far a body is turned to a lamp where all of its light is on it.
+TURN = 0.55
+# Of a lamp's light, what comes back from the edge of a body that is
+# turned to it, in the lamp's own colour.
+RIM = 0.3
 
 QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
@@ -67,9 +76,9 @@ def vertex(vertex_index: int, instance_index: int, resolution: float2,
     texel = floor(stand.cell.xy * sheet + 0.5) + across * stand.cell.zw * sheet
     lean = (floor(stand.relief.xy * sheet + 0.5)
             + across * stand.relief.zw * sheet)
-    # The lamps of the hall, for one that stands in it.
+    # The lamps of the temple, for one that stands in it.
     foot = stand.foot.xy
-    dark = indoors(hall, foot)
+    dark = hall.state.y
     seen = [1.0] * 16
     if dark > 0.0:
         first = int(hall.count.x)
@@ -112,17 +121,33 @@ def fragment(at: float2, lean: float2, leans: float, world: float2,
         facing = float3(toward.x, ASKEW * (toward.y - toward.z),
                         ASKEW * (toward.y + toward.z))
         place = float3(world.x, foot.y, high)
+        # Where a body turns away from the eye, at its edge.
+        edge = smoothstep(0.3, 1.1, length(rise))
         seen = [seen_a.x, seen_a.y, seen_a.z, seen_a.w,
                 seen_b.x, seen_b.y, seen_b.z, seen_b.w,
                 seen_c.x, seen_c.y, seen_c.z, seen_c.w,
                 seen_d.x, seen_d.y, seen_d.z, seen_d.w]
         glow = float3(0.0)
+        gleam = float3(0.0)
         first = int(hall.count.x)
         for index in range(int(hall.count.y)):
-            glow += shone(parts[first + index], index, time, place, facing,
-                          0.2) * seen[index]
+            lamp = parts[first + index]
+            to = lamp.place.xyz - place
+            far = length(to)
+            if far < lamp.place.w and seen[index] > 0.0:
+                bright = lamp.tint.rgb * (
+                    strength(lamp, index, time, far) * seen[index])
+                # In its light from where the body turns to the lamp, and
+                # all of it soon after.
+                lit = smoothstep(0.0, TURN, dot(facing, to / max(far, 1.0e-4)))
+                glow += bright * (lit + BACK)
+                gleam += bright * (lit * edge)
         glow = mix(glow, float3(dot(glow, BRIGHT)), PLAIN)
+        # No more of it than MOST: a colour in much light stays its own,
+        # and does not go white.
+        glow = MOST * (1.0 - exp(-glow / MOST))
         # What gives light itself keeps its colours.
         shines = way.b * step(0.5, leans)
-        lit = mix(lit, mix(by_lamps(own, glow), own, shines), foot.z)
+        lit_by = by_lamps(own, glow, gleam * RIM * step(0.5, leans))
+        lit = mix(lit, mix(lit_by, own, shines), foot.z)
     return float4(lit * color.a, color.a)

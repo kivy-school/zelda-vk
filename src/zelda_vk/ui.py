@@ -101,6 +101,9 @@ class Hud(FloatLayout):
     exp: NumericProperty = NumericProperty(0)
     weapon_icon: ObjectProperty = ObjectProperty(None, allownone=True)
     spell_icon: ObjectProperty = ObjectProperty(None, allownone=True)
+    # How dark the game is under it, 0 to 1: on the way from one map to
+    # another.
+    dark: NumericProperty = NumericProperty(0.0)
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)

@@ -5,8 +5,8 @@ from math import cos, pi, sin, tau
 import skia
 
 from .ink import (
-    Form, Points, Shape, Shining, Tone, blob, both, box, curves, cut, flat,
-    glow, line, moved, oval, poly, union)
+    Body, Form, Points, Shape, Shining, Tone, blob, both, box, curves, cut,
+    flat, glow, line, moved, oval, poly, union)
 
 LIME: Tone = (0xFFD3EC78, 0xFFA6D452, 0xFF76B040, 0xFF3D6E2A)
 LEAF: Tone = (0xFFA6DC72, 0xFF74BE58, 0xFF4D9648, 0xFF2A5E32)
@@ -19,6 +19,7 @@ CLAY: Tone = (0xFFE6B98F, 0xFFC7936C, 0xFF9C6B50, 0xFF5E3C2E)
 SLATE: Tone = (0xFF93B8D0, 0xFF6893B1, 0xFF486E8E, 0xFF2A4560)
 SAND: Tone = (0xFFF9E0B2, 0xFFE8C188, 0xFFC69862, 0xFF805A36)
 STONE: Tone = (0xFFB9C5AC, 0xFF909E89, 0xFF6A796C, 0xFF3E4A44)
+PALE: Tone = (0xFFDCE4CC, 0xFFB4C0A6, 0xFF86947F, 0xFF4A5750)
 MOSS: Tone = (0xFFAED672, 0xFF82B350, 0xFF5D8E3E, 0xFF3A6230)
 PETAL: Tone = (0xFFFFFFFF, 0xFFFFF7EA, 0xFFE9D6C4, 0xFFA08672)
 GOLD: Tone = (0xFFFFEBAE, 0xFFF8C652, 0xFFD69430, 0xFF8A5616)
@@ -386,6 +387,125 @@ class Brazier(PropArt):
                 flame.draw(canvas, lean)
                 canvas.translate(0.0, -1.0)
                 canvas.scale(0.62, 0.66)
+            canvas.restore()
+
+
+class Shrine(PropArt):
+    # A small temple of cut stone: steps up to a door between two columns,
+    # under a gable, the roof behind it. `risen` is how much of it stands
+    # out of the ground, 0 to 1: it comes up through the sand.
+    WIDTH: float = 176.0
+    SIZE: tuple[float, float, float] = (90.0, 152.0, 14.0)
+    # From the ground to the top of its roof.
+    TALL: float = 146.0
+
+    def __init__(self) -> None:
+        super().__init__()
+        door = union(box(-20.0, -64.0, 40.0, 43.0), oval(0.0, -64.0, 20.0, 17.0))
+        frame = cut(union(box(-27.0, -64.0, 54.0, 43.0),
+                          oval(0.0, -64.0, 27.0, 24.0)), door)
+        self.door: skia.Path = door
+        self.above: skia.Rect = skia.Rect.MakeLTRB(-90.0, -152.0, 90.0, 0.0)
+        # The dark of the way down, and the light of what burns below.
+        self.deep: skia.Paint = skia.Paint(
+            AntiAlias=True, Shader=skia.GradientShader.MakeLinear(
+                [skia.Point(0.0, -82.0), skia.Point(0.0, -20.0)],
+                [0xFF0C0814, 0xFF2A1D38]))
+        self.light: skia.Paint = glow(0x66FF9C4A, 1.0)
+        self.parts = [
+            # The roof, behind the gable.
+            Form(poly([(-62, -104), (62, -104), (50, -143), (-50, -143)]),
+                 STONE, 2.4, 6.0, 1.7, 0.35),
+            Shape(curves(((-31, -106), (-25, -141)), ((0, -106), (0, -141)),
+                         ((31, -106), (25, -141)), ((-56, -124), (56, -124))),
+                  line(1.3, STONE[2])),
+            # The wall, in courses.
+            Form(box(-58.0, -94.0, 116.0, 74.0, 2.0), STONE, 3.0, 9.0, 1.8,
+                 0.3),
+            Shape(curves(((-56, -44), (-28, -44)), ((28, -44), (56, -44)),
+                         ((-56, -68), (-28, -68)), ((28, -68), (56, -68)),
+                         ((-44, -44), (-44, -22)), ((-36, -68), (-36, -44)),
+                         ((44, -44), (44, -22)), ((33, -68), (33, -44)),
+                         ((-46, -92), (-46, -68)), ((45, -92), (45, -68))),
+                  line(1.3, STONE[2])),
+            # The door, and the steps that lead down from it.
+            Shape(door, self.deep),
+            Body(door, -0.8),
+            Shape(both(door, box(-20.0, -30.0, 40.0, 9.0)), flat(0xFF4B3A55)),
+            Shape(both(door, box(-20.0, -37.0, 40.0, 7.0)), flat(0xFF35283F)),
+            Form(frame, PALE, 1.6, 3.2, 1.5),
+            Form(poly([(-6, -92), (6, -92), (4.5, -79), (-4.5, -79)]), PALE,
+                 1.2, 2.4, 1.4),
+        ]
+        # A column on each side of it, on a foot and under a head.
+        for x in (-45.0, 45.0):
+            self.parts.append(Form(
+                box(x - 7.5, -90.0, 15.0, 68.0, 4.0), PALE, 2.2, 5.0, 1.6))
+            self.parts.append(Shape(curves(
+                ((x - 2.5, -86), (x - 2.5, -32)), ((x + 3.0, -86), (x + 3.0, -32))),
+                line(1.2, PALE[2])))
+            self.parts.append(Form(
+                box(x - 11.5, -31.0, 23.0, 9.0, 3.0), PALE, 1.8, 4.0, 1.5))
+            self.parts.append(Form(
+                box(x - 11.5, -98.0, 23.0, 9.0, 3.0), PALE, 1.8, 4.0, 1.5))
+        self.parts += [
+            # The steps up to it.
+            Form(box(-68.0, -23.0, 136.0, 12.0, 3.0), STONE, 2.2, 5.0, 1.7,
+                 0.5),
+            Form(box(-80.0, -12.0, 160.0, 12.0, 3.0), STONE, 2.4, 6.0, 1.8,
+                 0.5),
+            Shape(curves(((-30, -11), (-30, -1)), ((34, -11), (34, -1)),
+                         ((-4, -22), (-4, -13))), line(1.3, STONE[2])),
+            # The beam over the columns, and the gable on it.
+            Form(box(-68.0, -107.0, 136.0, 12.0, 3.0), PALE, 2.2, 5.0, 1.7,
+                 0.6),
+            Form(poly([(-66, -105), (0, -136), (66, -105)]), STONE, 2.6, 7.0,
+                 1.8, 0.5),
+            Form(oval(0.0, -116.0, 7.0, 7.0), GOLD, 1.4, 2.6, 1.3),
+            # It is old: cracked, and moss grows on it.
+            Shape(curves(((-49, -84), (-46, -73), (-50, -62)),
+                         ((36, -60), (39, -50)), ((20, -128), (24, -120))),
+                  line(1.3, STONE[3])),
+            Form(_puffs(-46.0, -108.0, 17.0, 6.5, 6, 0.14), MOSS, 1.4, 3.0,
+                 1.2),
+            Form(_puffs(34.0, -131.0, 13.0, 5.5, 5, 0.14, 0.5), MOSS, 1.4,
+                 3.0, 1.2),
+            Form(_puffs(58.0, -14.0, 15.0, 6.5, 6, 0.14, 0.8), MOSS, 1.4,
+                 3.0, 1.2),
+            Form(both(box(37.5, -90.0, 15.0, 68.0, 4.0),
+                      _puffs(48.0, -58.0, 9.0, 13.0, 5, 0.14, 1.0)), MOSS,
+                 1.4, 3.0, 1.2),
+        ]
+        # The sand it pushes up as it comes.
+        self.heap: Form = Form(blob([
+            (-90, 4), (-80, -9), (-58, -19), (-34, -13), (-12, -22),
+            (14, -15), (36, -24), (60, -14), (80, -11), (90, 4)], (0, 9)),
+            SAND, 2.4, 6.0, 1.6)
+
+    def draw(self, canvas: skia.Canvas, lean: bool = False,
+             risen: float = 1.0) -> None:
+        self._shadow(canvas, lean, 86.0 * min(1.0, risen * 1.6), 15.0)
+        canvas.save()
+        # What of it is still under the ground is not there.
+        canvas.clipRect(self.above)
+        if risen < 1.0:
+            # It shakes as it comes.
+            canvas.translate(1.4 * sin(risen * 130.0),
+                             (1.0 - risen) * self.TALL)
+        super().draw(canvas, lean)
+        if not lean:
+            canvas.clipPath(self.door, doAntiAlias=True)
+            canvas.translate(0.0, -22.0)
+            canvas.scale(26.0, 22.0)
+            canvas.drawCircle(0.0, 0.0, 1.0, self.light)
+        canvas.restore()
+        pile = min(1.0, risen * 10.0, (1.0 - risen) * 3.0)
+        if pile > 0.0:
+            canvas.save()
+            canvas.translate(0.0, 4.0)
+            canvas.scale(1.0, pile)
+            canvas.translate(0.0, -4.0)
+            self.heap.draw(canvas, lean)
             canvas.restore()
 
 

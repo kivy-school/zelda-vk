@@ -81,3 +81,8 @@ class Actor:
         box.x = x - box.width / 2
         box.y = y - self._rise
         self.move_to(x, y)
+
+    def set_down(self, x: float, y: float) -> None:
+        # Its solid part on the ground at x, y: the middle of its bottom
+        # edge there.
+        self.place(x, y + self._rise)

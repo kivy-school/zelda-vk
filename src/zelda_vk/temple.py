@@ -1,50 +1,61 @@
 from __future__ import annotations
 
-from random import choice, uniform
+from math import hypot
+from random import uniform
 from typing import TYPE_CHECKING
 
 from .art.monsters import IDLE
-from .art.props import Brazier
+from .art.props import Brazier, Shrine
 from .kiventx.hall import EVEN, FLAME, LAMPS, TORCH, Lamp, Round, Wall
 from .kiventx.rect import Rect
 from .kiventx.tile import Tile
 from .monster import Monster
-from .rigs import BrazierRig
+from .rigs import BrazierRig, ShrineRig
 from .settings import MONSTERS
 
 if TYPE_CHECKING:
     from .kiventx.actor import Actor
     from .kiventx.hall import Color, Hall
-    from .level import Level
+    from .level import Level, Map
     from .rigs import PropPicture
 
-# The temple under the sand of the raccoon's island: it comes out of the
-# ground when the raccoon that guards the place has fallen. Three rooms
-# between walls, dark inside, lit by the torches on its walls, by the
-# fire in its hall, by the day in its door, and by whatever else burns
-# or glows in it: the spirits that live there, and the fire spell.
+# The temple of the raccoon's island. A small one comes out of the sand
+# there when the raccoon that guards the place has fallen: big enough for
+# its door. Through that the way leads down into the temple itself, a map
+# of its own: three rooms between walls in the rock, dark, lit by the
+# torches on its walls, by the fire in its hall, by the day in the way
+# out, and by whatever else burns or glows in it: the spirits that live
+# there, and the fire spell.
 
 # A half tile: what its plan is told in.
 UNIT: float = 32.0
-# Its north-west corner, in half tiles from the map's top left one, and
-# how large it is: south of it the island is left free, to walk round to
-# its door.
-CORNER: tuple[int, int] = (78, 78)
+# Where the small one stands on the island: the middle of its front, in
+# half tiles from the map's top left corner. And how wide and how deep it
+# is solid.
+STANDS: tuple[float, float] = (89.0, 81.5)
+SOLID: tuple[float, float] = (156.0, 58.0)
+# How far from it a raccoon lives that guards it.
+GUARDED: float = 500.0
+# Seconds from when its guard fell to when it comes, and how long it takes
+# to come up.
+WAIT: float = 0.8
+RISE: float = 3.0
+# How near the middle of its door the player goes in.
+DOOR_WIDE: float = 17.0
+
+# Where the temple itself lies in the world, its south-west corner: far
+# from the land. And how large it is.
+INSIDE: tuple[float, float] = (8192.0, 1024.0)
 SIZE: tuple[int, int] = (24, 12)
 # How tall its walls stand, and how far before one a torch burns.
 TALL: float = 48.0
 OUT: float = 12.0
-# Seconds from when its guard fell to when it comes, how long it takes to
-# come up, and one dance of the flames of its fire.
-WAIT: float = 0.8
-RISE: float = 3.0
+# One dance of the flames of its fire, in seconds.
 DANCE: float = 1.5
-# How much of it is there when what stands in it comes up too.
-FURNISHED: float = 0.62
 
 Box = tuple[float, float, float, float]
 # Its walls: left, bottom, width and height of each, from its south-west
-# corner. The way in is through the south one; a door leads from the hall
+# corner. The way out is through the south one; a door leads from the hall
 # to the room on each side of it.
 WALLS: tuple[Box, ...] = (
     (0.0, 0.0, 10.5, 1.0), (13.5, 0.0, 10.5, 1.0),
@@ -53,8 +64,15 @@ WALLS: tuple[Box, ...] = (
     (7.0, 1.0, 1.0, 2.8), (7.0, 6.6, 1.0, 4.4),
     (16.0, 1.0, 1.0, 2.8), (16.0, 6.6, 1.0, 4.4),
 )
-# Where the middle of the way in is, along the south wall.
+# Where the middle of the way out is, along the south wall, half its
+# width, and how far it leads south through the rock, up to the day. The
+# player is out when he is this near its end, and comes in this far from
+# it.
 DOOR: float = 12.0
+WAY_WIDE: float = 48.0
+WAY: float = 96.0
+LEAVES: float = 30.0
+ENTERS: float = 52.0
 # Where a torch burns, and how high on its wall: along that, and where
 # the wall's southern face is. Two in the corners of the north wall, two
 # on the posts of the doors of the hall.
@@ -82,7 +100,7 @@ BOWL: tuple[float, float, float] = (40.0, 16.0, 16.0)
 # Where a spirit lives, in the room on each side.
 SPIRITS: tuple[tuple[float, float], ...] = ((4.0, 4.8), (20.0, 4.8))
 
-# The light of a flame, of the day in the door, and of a spirit that
+# The light of a flame, of the day in the way out, and of a spirit that
 # waits and of one that comes.
 WARM: Color = (1.0, 0.64, 0.32)
 DAY: Color = (0.94, 0.97, 1.0)
@@ -99,35 +117,66 @@ class Temple:
     def __init__(self, level: Level, hall: Hall) -> None:
         self.level: Level = level
         self.hall: Hall = hall
-        left = self.left = CORNER[0] * UNIT
-        bottom = self.bottom = level.height - (CORNER[1] + SIZE[1]) * UNIT
-        self.box: Rect = Rect(left, bottom, SIZE[0] * UNIT, SIZE[1] * UNIT)
-        self.walls: list[Wall] = [
-            Wall(left + x * UNIT, bottom + y * UNIT, width * UNIT,
-                 height * UNIT) for x, y, width, height in WALLS]
-        # What is solid of it: its walls, and then what stands in it.
-        self.tiles: list[Tile] = [
-            Tile(left + x * UNIT, bottom + y * UNIT, width * UNIT,
-                 height * UNIT, "edge") for x, y, width, height in WALLS]
-        self.solid: list[Tile] = []
-        # What of the map it stands on, and is not there while it is.
-        self.taken: list[Tile] = []
+        land = level.land
+
+        # The small one on the island: there from the start, under the
+        # sand, and not shown.
+        self.door: float = STANDS[0] * UNIT
+        self.front: float = level.height - STANDS[1] * UNIT
+        self.shrine: ShrineRig = ShrineRig(Shrine())
+        level.stage.sheet.add(self.shrine)
+        width = self.shrine.art.WIDTH
+        self.body: Tile = level.add_prop(
+            self.shrine, self.door - width / 2, self.front, "object",
+            ((width - SOLID[0]) / 2, 0.0, SOLID[1]), land)
+        land.grid.remove(self.body)
+        self.body.show(False)
         self.state: int = GONE
-        # Seconds until it comes, and since it did.
+        # Seconds until it comes, how much of it is up, and seconds until
+        # the next dust rises round it.
         self.wait: float = 0.0
-        self.time: float = 0.0
-        self.there: float = 0.0
-        self.furnished: bool = False
+        self.risen: float = 0.0
         self.dust: float = 0.0
-        # The raccoon that lives where it comes up guards the place.
+        # The raccoon that lives there guards the place.
         self.guard: Monster | None = None
-        for monster in level.monsters:
-            if (monster.kind.name == "raccoon"
-                    and _holds(self.box, monster.home_x, monster.home_y)):
+        for monster in land.monsters:
+            if (monster.kind.name == "raccoon" and hypot(
+                    monster.home_x - self.door,
+                    monster.home_y - self.front) < GUARDED):
                 self.guard = monster
 
-        # What stands in it: there from the start, and not shown.
-        self.things: list[Tile] = []
+        # The temple itself: a map of its own, with the rock round its
+        # walls and its way out on it.
+        left = self.left = INSIDE[0]
+        bottom = self.bottom = INSIDE[1]
+        self.box: Rect = Rect(left, bottom, SIZE[0] * UNIT, SIZE[1] * UNIT)
+        self.inside: Map = level.add_map(Rect(
+            left - 64.0, bottom - WAY - 64.0, self.box.width + 128.0,
+            self.box.height + WAY + TALL + 128.0))
+        inside = self.inside
+        way = left + DOOR * UNIT
+        for x, y, wide, deep in WALLS:
+            inside.grid.add(Tile(
+                left + x * UNIT, bottom + y * UNIT, wide * UNIT, deep * UNIT,
+                "edge"))
+        for x, y, wide, deep in (
+                (way - WAY_WIDE - 64.0, bottom - WAY, 64.0, WAY),
+                (way + WAY_WIDE, bottom - WAY, 64.0, WAY),
+                (way - WAY_WIDE - 64.0, bottom - WAY - 32.0,
+                 2.0 * WAY_WIDE + 128.0, 32.0)):
+            inside.grid.add(Tile(x, y, wide, deep, "edge"))
+        hall.box = (left, bottom, self.box.width, self.box.height)
+        hall.tall = TALL
+        hall.mark = (left + FIRE[0] * UNIT, bottom + FIRE[1] * UNIT + 8.0,
+                     RINGS)
+        hall.way = (way, WAY_WIDE, WAY)
+        hall.walls.extend(
+            Wall(left + x * UNIT, bottom + y * UNIT, wide * UNIT, deep * UNIT)
+            for x, y, wide, deep in WALLS)
+        # Seconds the player has been in it: what its fire dances by.
+        self.time: float = 0.0
+
+        # What stands in it, and the round each throws its shade as.
         self.shades: list[Round] = []
         pictures = level.object_pictures
         for number, x, y, wide, deep, shade in THINGS:
@@ -135,177 +184,139 @@ class Temple:
         self.fire: BrazierRig = BrazierRig(Brazier())
         level.stage.sheet.add(self.fire)
         self._stand(self.fire, *FIRE, *BOWL)
-        self.spirits: list[Monster] = []
         for x, y in SPIRITS:
-            spirit = Monster(level, MONSTERS["spirit"], left + x * UNIT,
-                             bottom + y * UNIT)
-            spirit.sleep()
-            self.spirits.append(spirit)
-            level.monsters.append(spirit)
+            inside.monsters.append(Monster(
+                level, MONSTERS["spirit"], left + x * UNIT,
+                bottom + y * UNIT))
 
-        # Its lamps: the day in the door, the torches, the fire. And
+        # Its lamps: the day in the way out, the torches, the fire. And
         # places for what else gives light or throws a shade in it.
         self.day: Lamp = Lamp(
-            left + DOOR * UNIT, bottom - 44.0, 72.0, 350.0, kind=EVEN)
+            way, bottom - WAY + 10.0, 60.0, 340.0, DAY, EVEN)
+        self.day.shine(DAY, 1.3)
         self.torches: list[Lamp] = [
             Lamp(left + x * UNIT, bottom + y * UNIT - OUT, TORCH_HIGH, 260.0,
                  kind=TORCH) for x, y in TORCHES]
+        for torch in self.torches:
+            torch.shine(WARM, 1.5)
         self.flame: Lamp = Lamp(
             left + FIRE[0] * UNIT, bottom + FIRE[1] * UNIT + 6.0, 44.0,
             460.0, kind=FLAME)
+        self.flame.shine(WARM, 1.8)
         self.spare_lamps: list[Lamp] = [Lamp() for _ in range(LAMPS)]
         self.spare_rounds: list[Round] = [Round() for _ in range(12)]
 
     def _stand(self, picture: PropPicture, x: float, y: float, wide: float,
                deep: float, shade: float) -> None:
-        # Something that stands in it, the middle of its foot at x, y of
-        # the plan: `wide` by `deep` of it is solid, and it throws the
-        # shade of something `shade` wide from its middle.
-        level = self.level
+        # Something that stands in the temple, the middle of its foot at
+        # x, y of the plan: `wide` by `deep` of it is solid, and it throws
+        # the shade of something `shade` wide from its middle.
         width = picture.art.WIDTH
         middle = self.left + x * UNIT
         foot = self.bottom + y * UNIT
-        tile = level.add_prop(
+        self.level.add_prop(
             picture, middle - width / 2, foot, "object",
-            ((width - wide) / 2, 0.0, deep))
-        level.grid.remove(tile)
-        tile.show(False)
-        self.things.append(tile)
+            ((width - wide) / 2, 0.0, deep), self.inside)
         self.shades.append(Round(middle, foot + deep * 0.4, shade))
 
     def update(self, dt: float) -> None:
+        level = self.level
+        hall = self.hall
+        if level.map is self.inside:
+            self.time += dt
+            self.fire.burn((self.time / DANCE) % 1.0)
+            self._light()
+            if level.player.hitbox.y < self.bottom - WAY + LEAVES:
+                # Out into the day: before the door of the small one.
+                level.go(level.land, self.door, self.front - 44.0, "down")
+            return
+        if hall.there:
+            hall.there = False
+            hall.changed()
         state = self.state
         if state == GONE:
             guard = self.guard
             if guard is not None and not guard.alive:
                 self.state = WAITING
                 self.wait = WAIT
-            return
-        if state == WAITING:
+        elif state == WAITING:
             self.wait -= dt
-            if self.wait > 0.0:
-                return
-            self._come()
-        self.time += dt
-        if self.state == RISING:
+            if self.wait <= 0.0:
+                self._come()
+        elif state == RISING:
             self._rise(dt)
-        self.fire.burn((self.time / DANCE) % 1.0)
-        self._light()
+        else:
+            # Who walks into its door goes down into the temple.
+            player = level.player
+            box = player.hitbox
+            if (player.facing == "up" and player.controls.y > 0
+                    and player.busy <= 0.0
+                    and abs(player.x - self.door) < DOOR_WIDE
+                    and abs(box.y + box.height - self.front) < 2.0):
+                level.go(self.inside, self.left + DOOR * UNIT,
+                         self.bottom - WAY + ENTERS, "up")
 
     def _come(self) -> None:
-        # It starts to come up: what stood there goes, its walls are
-        # solid, and nobody is left in one.
+        # It starts to come up: solid from now on, and nobody is left in
+        # it.
         level = self.level
-        grid = level.grid
-        for kind in ("object", "grass"):
-            tile = grid.find(self.box, kind)
-            while tile is not None:
-                tile.show(False)
-                grid.remove(tile)
-                self.taken.append(tile)
-                tile = grid.find(self.box, kind)
-        for tile in self.tiles:
-            grid.add(tile)
-            self.solid.append(tile)
-        self._free_all()
-        hall = self.hall
-        box = self.box
-        hall.box = (box.x, box.y, box.width, box.height)
-        hall.full = TALL
-        hall.mark = (self.left + FIRE[0] * UNIT,
-                     self.bottom + FIRE[1] * UNIT + 8.0, RINGS)
-        hall.walls.extend(self.walls)
-        self.there = 0.0
+        level.land.grid.add(self.body)
+        self.risen = 0.0
         self.dust = 0.0
-        self.time = 0.0
+        self.shrine.rise(0.0)
+        self.body.show(True)
         self.state = RISING
-
-    def _rise(self, dt: float) -> None:
-        level = self.level
-        self.there = min(1.0, self.there + dt / RISE)
-        # Dust, where its walls break through the sand.
-        self.dust -= dt
-        if self.dust <= 0.0:
-            self.dust = 0.07
-            wall = choice(self.tiles)
-            level.effects.play(
-                "dust", uniform(wall.x, wall.x + wall.width),
-                uniform(wall.y, wall.y + wall.height))
-        if not self.furnished and self.there >= FURNISHED:
-            self.furnished = True
-            grid = level.grid
-            for tile in self.things:
-                tile.show(True)
-                grid.add(tile)
-                self.solid.append(tile)
-                level.effects.play("dust", tile.center_x, tile.y + 30.0)
-            self._free_all()
-        if self.there >= 1.0:
-            self.state = THERE
-            for spirit in self.spirits:
-                spirit.reset()
-                level.effects.play("nova", spirit.x, spirit.y)
-
-    def _free_all(self) -> None:
-        level = self.level
         self._free(level.player)
-        for monster in level.monsters:
+        for monster in level.land.monsters:
             if monster.alive:
                 self._free(monster)
 
+    def _rise(self, dt: float) -> None:
+        risen = self.risen = min(1.0, self.risen + dt / RISE)
+        self.shrine.rise(risen * risen * (3.0 - 2.0 * risen))
+        # Dust, where it breaks through the sand.
+        self.dust -= dt
+        if self.dust <= 0.0 and risen < 0.9:
+            self.dust = 0.08
+            body = self.body
+            self.level.effects.play(
+                "dust", uniform(body.x - 10.0, body.x + body.width + 10.0),
+                uniform(body.y - 14.0, body.y + 18.0))
+        if risen >= 1.0:
+            self.state = THERE
+
     def _free(self, actor: Actor) -> None:
-        # Out of what is solid of the temple, the shortest way.
+        # Out of what is solid of the small one, the shortest way.
         box = actor.hitbox
-        for _ in range(4):
-            inside: Tile | None = None
-            for tile in self.solid:
-                if box.overlaps(tile):
-                    inside = tile
-                    break
-            if inside is None:
-                return
-            left = inside.x - box.x - box.width
-            right = inside.x + inside.width - box.x
-            down = inside.y - box.y - box.height
-            up = inside.y + inside.height - box.y
-            dx = left if -left < right else right
-            dy = down if -down < up else up
-            if abs(dx) < abs(dy):
-                actor.shift(dx, 0.0)
-            else:
-                actor.shift(0.0, dy)
-        # Nowhere near: before its door.
-        actor.place(self.left + DOOR * UNIT, self.bottom - 40.0)
+        body = self.body
+        if not box.overlaps(body):
+            return
+        left = body.x - box.x - box.width
+        right = body.x + body.width - box.x
+        down = body.y - box.y - box.height
+        up = body.y + body.height - box.y
+        dx = left if -left < right else right
+        dy = down if -down < up else up
+        if abs(dx) < abs(dy):
+            actor.shift(dx, 0.0)
+        else:
+            actor.shift(0.0, dy)
 
     def _light(self) -> None:
-        # What shines in it and what throws a shade, as it is now.
+        # What shines in the temple and what throws a shade, as it is now.
         level = self.level
         hall = self.hall
-        there = self.there
-        eased = there * there * (3.0 - 2.0 * there)
-        hall.there = there
-        hall.tall = TALL * eased
+        hall.there = True
         lamps = hall.lamps
         lamps.clear()
-        self.day.shine(DAY, 1.2 * there)
         lamps.append(self.day)
-        # A torch is on the wall, and comes up with it.
-        high = TORCH_HIGH - TALL + hall.tall
-        if high > 3.0:
-            for torch in self.torches:
-                torch.high = high
-                torch.shine(WARM, 1.5)
-                lamps.append(torch)
-        if self.furnished:
-            self.flame.shine(WARM, 1.8 * min(1.0, (there - FURNISHED) * 6.0))
-            lamps.append(self.flame)
+        lamps.extend(self.torches)
+        lamps.append(self.flame)
         spare = self.spare_lamps
         used = 0
-        near = self.box
         for monster in level.monsters:
             if (monster.alive and monster.kind.name == "spirit"
-                    and len(lamps) < LAMPS
-                    and _holds(near, monster.x, monster.y)):
+                    and len(lamps) < LAMPS):
                 lamp = spare[used]
                 used += 1
                 lamp.x = monster.x
@@ -321,8 +332,7 @@ class Temple:
                 lamps.append(lamp)
         burns = level.effects.durations["flame"]
         for flame in level.flames:
-            if (flame.time > 0.0 and len(lamps) < LAMPS
-                    and _holds(near, flame.center_x, flame.center_y)):
+            if flame.time > 0.0 and len(lamps) < LAMPS:
                 lamp = spare[used]
                 used += 1
                 lamp.x = flame.center_x
@@ -337,23 +347,19 @@ class Temple:
 
         rounds = hall.rounds
         rounds.clear()
-        if self.furnished:
-            rounds.extend(self.shades)
+        rounds.extend(self.shades)
         spare_rounds = self.spare_rounds
-        used = 0
         player = level.player
-        if _holds(near, player.x, player.hitbox.y):
-            shade = spare_rounds[used]
-            used += 1
-            shade.x = player.x
-            shade.y = player.hitbox.y
-            shade.radius = 13.0
-            rounds.append(shade)
+        shade = spare_rounds[0]
+        shade.x = player.x
+        shade.y = player.hitbox.y
+        shade.radius = 13.0
+        rounds.append(shade)
+        used = 1
         for monster in level.monsters:
             # A flame throws no shade.
             if (monster.alive and monster.kind.name != "spirit"
-                    and used < len(spare_rounds)
-                    and _holds(near, monster.x, monster.hitbox.y)):
+                    and used < len(spare_rounds)):
                 shade = spare_rounds[used]
                 used += 1
                 shade.x = monster.x
@@ -363,32 +369,14 @@ class Temple:
         hall.changed()
 
     def reset(self) -> None:
-        # Back under the sand, as when the level starts.
-        for spirit in self.spirits:
-            spirit.sleep()
+        # The small one back under the sand, as when the level starts.
         if self.state in (RISING, THERE):
-            grid = self.level.grid
-            for tile in self.solid:
-                grid.remove(tile)
-            self.solid.clear()
-            for tile in self.things:
-                tile.show(False)
-            for tile in self.taken:
-                tile.show(True)
-                grid.add(tile)
-            self.taken.clear()
-            hall = self.hall
-            hall.there = 0.0
-            hall.tall = 0.0
-            hall.walls.clear()
-            hall.lamps.clear()
-            hall.rounds.clear()
-            hall.changed()
-        self.furnished = False
-        self.there = 0.0
+            self.level.land.grid.remove(self.body)
+            self.body.show(False)
         self.state = GONE
-
-
-def _holds(box: Rect, x: float, y: float) -> bool:
-    return (box.x <= x < box.x + box.width
-            and box.y <= y < box.y + box.height)
+        self.risen = 0.0
+        self.time = 0.0
+        hall = self.hall
+        if hall.there:
+            hall.there = False
+            hall.changed()

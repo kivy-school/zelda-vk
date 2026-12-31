@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from math import ceil
 from random import choice
 from typing import TYPE_CHECKING
 
@@ -59,6 +60,24 @@ class Flame(Rect):
         self.time: float = 0.0
 
 
+# Seconds a map takes to go dark when the player leaves it, and the next
+# one to come out of the dark.
+PASS: float = 0.3
+
+
+class Map:
+    # One map of the game: where it lies in the world, what is solid on
+    # it, and who lives there. The level is on one of them at a time.
+    __slots__ = ("box", "grid", "monsters")
+
+    def __init__(self, box: Rect) -> None:
+        self.box: Rect = box
+        self.grid: Grid = Grid(
+            ceil(box.width / TILE_SIZE), ceil(box.height / TILE_SIZE),
+            TILE_SIZE, box.x, box.y)
+        self.monsters: list[Monster] = []
+
+
 class Level:
     def __init__(self, game: Game) -> None:
         self.game: Game = game
@@ -71,7 +90,6 @@ class Level:
         self.stage: Stage = self.gameworld.system_manager["stage"]
         self.effects: Effects = self.gameworld.system_manager["effects"]
         self.effects.load(EFFECTS)
-        self.monsters: list[Monster] = []
         self.cut_grass: list[Tile] = []
         self.flames: list[Flame] = [Flame() for _ in range(4 * FLAMES)]
         self._view: list[float] = [0.0, 0.0, 0.0, 0.0]
@@ -91,12 +109,24 @@ class Level:
         self.columns: int = len(self.blocks[0])
         self.width: float = self.columns * TILE_SIZE
         self.height: float = self.rows * TILE_SIZE
-        self.grid: Grid = Grid(self.columns, self.rows, TILE_SIZE)
+        # The map of the land, where the game starts; the one the level
+        # is on now, with what is solid on it and who lives there.
+        self.land: Map = Map(Rect(0.0, 0.0, self.width, self.height))
+        self.maps: list[Map] = [self.land]
+        self.map: Map = self.land
+        self.grid: Grid = self.land.grid
+        self.monsters: list[Monster] = self.land.monsters
+        # Through a door: the map the player is on his way to, where his
+        # feet are when he is there and which way he looks, and how dark
+        # the screen is meanwhile, 0 to 1.
+        self.bound: Map | None = None
+        self.arrival: tuple[float, float, str] = (0.0, 0.0, "down")
+        self.dark: float = 0.0
 
         self.load_graphics()
         self.create_map()
-        # The temple of the raccoon's island, under the sand until the
-        # raccoon has fallen: the ground paints it, and its lamps light
+        # The temple of the raccoon's island: a map of its own, which the
+        # ground paints while the level is on it, and whose lamps light
         # whoever stands in it.
         hall = Hall()
         self.ground.light(hall)
@@ -104,6 +134,13 @@ class Level:
         self.temple: Temple = Temple(self, hall)
         self.stage.sheet.lay_out()
         self.show_stats()
+
+    def add_map(self, box: Rect) -> Map:
+        # Another map, where `box` is in the world: far enough from the
+        # others that the camera shows none of them from it.
+        added = Map(box)
+        self.maps.append(added)
+        return added
 
     def load_graphics(self) -> None:
         self.ground.show(Terrain(self.terrain, TILE_SIZE / 2))
@@ -140,12 +177,13 @@ class Level:
                 number = self.grass[row][column]
                 if number != EMPTY:
                     self.add_prop(
-                        self.grass_pictures[number], x, y, "grass", GRASS_BODY)
+                        self.grass_pictures[number], x, y, "grass",
+                        GRASS_BODY, self.land)
                 number = self.objects[row][column]
                 if number != EMPTY:
                     self.add_prop(
                         self.object_pictures[number], x, y, "object",
-                        OBJECT_BODY)
+                        OBJECT_BODY, self.land)
                 number = self.entities[row][column]
                 if number == PLAYER_ID:
                     start = (x + half, y + half)
@@ -157,8 +195,8 @@ class Level:
         self.player: Player = Player(self, *start)
 
     def add_prop(self, picture: PropPicture, x: float, y: float, kind: str,
-                 body: Body) -> Tile:
-        # Something that stands on the map, the bottom left corner of its
+                 body: Body, on: Map) -> Tile:
+        # Something that stands on a map, the bottom left corner of its
         # ground at x, y: an entity where the middle of that ground is,
         # which the stage shows. It stands where its solid part begins:
         # whoever is in front of that is drawn over it, whoever is behind
@@ -175,10 +213,54 @@ class Level:
         tile = Tile(
             x + inset, y + bottom, width - 2 * inset, tall, kind,
             self.gameworld.entities[entity].stage)
-        self.grid.add(tile)
+        on.grid.add(tile)
         return tile
 
+    def go(self, to: Map, x: float, y: float, facing: str) -> None:
+        # Through a door to another map, the player's feet at x, y there
+        # and looking `facing`: this one goes dark first.
+        if self.bound is None:
+            self.bound = to
+            self.arrival = (x, y, facing)
+
+    def show(self, to: Map) -> None:
+        # On another map from now on: nothing that burned or played on
+        # the last one comes along.
+        self.map = to
+        self.grid = to.grid
+        self.monsters = to.monsters
+        for flame in self.flames:
+            flame.time = 0.0
+        self.effects.clear()
+
+    def arrive(self) -> None:
+        to = self.bound
+        if to is None:
+            return
+        x, y, facing = self.arrival
+        self.bound = None
+        self.show(to)
+        player = self.player
+        player.set_down(x, y)
+        player.facing = facing
+        player.walk = 0.0
+        player.show()
+        self.temple.update(0.0)
+        self.follow()
+
     def update(self, dt: float) -> None:
+        if self.bound is not None:
+            # On the way to another map: nothing moves while this one
+            # goes dark.
+            self.dark = min(1.0, self.dark + dt / PASS)
+            if self.dark >= 1.0:
+                self.arrive()
+            self.hud.dark = self.dark
+            self.effects.advance(dt)
+            return
+        if self.dark > 0.0:
+            self.dark = max(0.0, self.dark - dt / PASS)
+            self.hud.dark = self.dark
         player = self.player
         player.update(dt)
         if player.striking:
@@ -222,17 +304,20 @@ class Level:
 
     def follow(self) -> None:
         # The camera shows the player in the middle, and stops at the
-        # edges of the map.
+        # edges of the map he is on.
         camera = self.camera
         scale = camera.camera_scale
         width = camera.width * scale
         height = camera.height * scale
+        box = self.map.box
         # On whole pixels: what stands on the map is drawn on them, and
         # would shift against the ground otherwise.
-        left = round(_within(
-            self.player.x - width / 2, self.width - width) / scale) * scale
-        bottom = round(_within(
-            self.player.y - height / 2, self.height - height) / scale) * scale
+        left = round((box.x + _within(
+            self.player.x - box.x - width / 2, box.width - width))
+            / scale) * scale
+        bottom = round((box.y + _within(
+            self.player.y - box.y - height / 2, box.height - height))
+            / scale) * scale
         view = self._view
         if (left != view[0] or bottom != view[1] or width != view[2]
                 or height != view[3]):
@@ -244,17 +329,19 @@ class Level:
             camera.update_render_state()
 
     def reset(self) -> None:
-        # Back to how the level starts.
+        # Back to how the level starts: on the land.
+        self.bound = None
+        self.dark = 0.0
+        self.hud.dark = 0.0
+        self.show(self.land)
         for tile in self.cut_grass:
             tile.show(True)
             self.grid.add(tile)
         self.cut_grass.clear()
-        for monster in self.monsters:
-            monster.reset()
-        for flame in self.flames:
-            flame.time = 0.0
+        for each in self.maps:
+            for monster in each.monsters:
+                monster.reset()
         self.temple.reset()
-        self.effects.clear()
         self.player.reset()
         self.player.place(*self.start)
         self.show_stats()

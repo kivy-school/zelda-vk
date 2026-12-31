@@ -44,6 +44,12 @@
             width: dp(1.5)
 
 <Hud>:
+    canvas.before:
+        Color:
+            rgba: 0, 0, 0, root.dark
+        Rectangle:
+            pos: self.pos
+            size: self.size if root.dark > 0 else (0, 0)
     Bar:
         value: root.health
         maximum: root.max_health

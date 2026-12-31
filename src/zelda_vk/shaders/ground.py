@@ -1,12 +1,13 @@
 from pyspirv import *  # type: ignore
 from hall import Hall, Part  # type: ignore
 from sun import lighted  # type: ignore
-from temple import built  # type: ignore
+from temple import inside  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
 # read from masks Skia drew once; everything else is worked out here, and
-# is as sharp in a window of any size.
+# is as sharp in a window of any size. In the temple, a map of its own,
+# it is the temple's floor and walls instead.
 
 QUAD = [float2(0.0, 0.0), float2(1.0, 0.0), float2(1.0, 1.0),
         float2(0.0, 0.0), float2(1.0, 1.0), float2(0.0, 1.0)]
@@ -418,6 +419,10 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
              ground: Ground, hall: Hall, parts: list[Part]) -> float4:
     # Units of the world in a pixel, and what that is across a mask's edge.
     unit = ground.view.z / resolution.x
+    if hall.state.y > 0.5:
+        # The camera is in the temple: a map of its own, with none of
+        # this one's ground.
+        return float4(inside(spot, time, unit, hall, parts), 1.0)
     soft = SLOPE * unit * 0.75
     lit = float2(-LIGHT, LIGHT)
 
@@ -491,5 +496,4 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     crossed = within(spot, ground.bridge, reach)
     if crossed > 0.0:
         color = mix(color, planks(spot, ground.bridge, reach), crossed)
-    # And what came out of the ground.
-    return float4(built(color, spot, time, hall, parts), 1.0)
+    return float4(color, 1.0)

@@ -113,25 +113,26 @@ class Parts:
 
 class Hall:
     # Walls on the ground with the dark between them, and the lamps that
-    # shine there: what the ground paints, and what lights whoever stands
-    # in it. An input of the shaders of both, beside their own; `parts` is
-    # another.
+    # shine there: a map of its own, which the ground paints while the
+    # camera is `there`, and whose lamps light whoever stands in it. An
+    # input of the shaders of both, beside their own; `parts` is another.
     #
     # Whoever changes it says so with `changed()`.
-    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f 4f")
+    PACKED: ClassVar[struct.Struct] = struct.Struct("<4f 4f 4f 4f 4f")
     BLOCK: ClassVar[str] = "uInput_hall.Hall"
     PARTS: ClassVar[str] = "uInput_list_hall.Part"
 
     def __init__(self) -> None:
         # The left, bottom, width and height of its outer walls.
         self.box: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
-        # How tall the walls stand now and when all of it is there, and how
-        # much of it is: none at 0, all at 1.
+        # How tall its walls stand, and whether the camera is in it.
         self.tall: float = 0.0
-        self.full: float = 0.0
-        self.there: float = 0.0
+        self.there: bool = False
         # Where its floor is carved in rings, and how wide.
         self.mark: tuple[float, float, float] = (0.0, 0.0, 0.0)
+        # The way out, south through its south wall: where its middle is,
+        # half its width, and how far it leads.
+        self.way: tuple[float, float, float] = (0.0, 0.0, 0.0)
         self.walls: list[Wall] = []
         self.lamps: list[Lamp] = []
         self.rounds: list[Round] = []
@@ -152,6 +153,6 @@ class Hall:
 
     def pack(self, buffer: ShaderBuffer) -> None:
         buffer.pack(
-            self.PACKED, *self.box, self.tall, self.there, self.full, 0.0,
+            self.PACKED, *self.box, self.tall, float(self.there), 0.0, 0.0,
             len(self.walls), len(self.lamps), len(self.rounds), 0.0,
-            *self.mark, 0.0)
+            *self.mark, 0.0, *self.way, 0.0)

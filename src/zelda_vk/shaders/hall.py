@@ -3,8 +3,9 @@ import pyspirv.stdlib.fragment.light as light  # type: ignore
 import pyspirv.stdlib.fragment.sdf as sdf  # type: ignore
 
 # A hall: walls that stand on the ground, dark between them, and lamps
-# that shine there. For the ground, which paints it, and for what stands in
-# it, which its lamps light.
+# that shine there. A map of its own, under the ground: rock is all round
+# it, and a way out leads south through its south wall. For the ground,
+# which paints it, and for what stands in it, which its lamps light.
 #
 # A place is told as the map tells it, with how high above the ground as a
 # third number: x to the east, y to the north, z up. The camera looks down
@@ -19,7 +20,7 @@ STEPS = 14
 # How many lamps there are at most.
 LAMPS = 16
 # What is left of the light where no lamp shines.
-DIM = float3(0.15, 0.18, 0.27)
+DIM = float3(0.115, 0.14, 0.215)
 # Of a lamp's light, what comes back from all around it.
 BACK = 0.14
 # How deep the flicker of a flame goes, and how far it sways besides.
@@ -27,6 +28,9 @@ FLICKER = 0.12
 SWAY = 0.07
 # Of the lamps' light, what comes back from the rooms to the top of a wall.
 OVER = 0.34
+# Towards the eye, 1 long: it looks from the south and from above, as
+# much of the one as of the other.
+EYE = float3(0.0, -0.7071, 0.7071)
 # The kinds of lamp: one that shines evenly, a flame, and a flame in a
 # holder on a wall, which the ground paints there.
 EVEN = 0.0
@@ -36,9 +40,10 @@ TORCH = 2.0
 
 class Hall:
     box: float4     # left, bottom, width, height of its outer walls
-    state: float4   # how tall its walls stand now; how much of it is there, 0 to 1; how tall they stand when all is
+    state: float4   # how tall its walls stand; 1 while the camera is in it
     count: float4   # how many of the parts are walls, lamps, round things
     mark: float4    # where its floor is carved in rings, and how wide
+    way: float4     # the way out: its middle, half its width, how far south
 
 
 class Part:
@@ -82,15 +87,6 @@ def walled(parts: list[Part], hall: Hall, at: float2) -> float:
         if wall.tint.x > 0.5:
             far = min(far, sdf.sd_box(at - wall.place.xy, wall.place.zw))
     return far
-
-
-def indoors(hall: Hall, at: float2) -> float:
-    # How much in the dark of the hall a place is: across its outer walls
-    # the daylight ends.
-    low = at - hall.box.xy
-    high = hall.box.xy + hall.box.zw - at
-    return hall.state.y * smoothstep(
-        2.0, 30.0, min(min(low.x, low.y), min(high.x, high.y)))
 
 
 def past_walls(parts: list[Part], hall: Hall, at: float2,
@@ -141,6 +137,18 @@ def past_rounds(parts: list[Part], hall: Hall, at: float2, lamp: float2,
     return seen
 
 
+def strength(lamp: Part, index: int, time: float, far: float) -> float:
+    # How much of a lamp's light is left `far` from it: none where it
+    # reaches no more. A flame flickers.
+    power = light.falloff_range(far, lamp.place.w)
+    if lamp.tint.w >= FLAME:
+        seed = float(index)
+        power *= light.flicker(time, seed, FLICKER) * (
+            1.0 + SWAY * sin(time * 9.1 + seed * 5.0) * sin(
+                time * 3.7 + seed))
+    return power
+
+
 def shone(lamp: Part, index: int, time: float, at: float3,
           facing: float3, gloss: float) -> float3:
     # The light of one lamp on a surface at `at` that faces `facing`, with
@@ -150,15 +158,11 @@ def shone(lamp: Part, index: int, time: float, at: float3,
     if far >= lamp.place.w:
         return float3(0.0)
     way = to / max(far, 1.0e-4)
-    power = light.falloff_range(far, lamp.place.w)
-    if lamp.tint.w >= FLAME:
-        seed = float(index)
-        power *= light.flicker(time, seed, FLICKER) * (
-            1.0 + SWAY * sin(time * 9.1 + seed * 5.0) * sin(
-                time * 3.7 + seed))
     lit = light.lambert(facing, way)
-    return lamp.tint.rgb * power * (
-        lit + BACK + gloss * lit * light.blinn_phong(facing, way, 22.0))
+    # What of it comes back to the eye as from a mirror.
+    gleam = pow(max(dot(facing, normalize(way + EYE)), 0.0), 22.0)
+    return lamp.tint.rgb * strength(lamp, index, time, far) * (
+        lit + BACK + gloss * lit * gleam)
 
 
 def lamplight(parts: list[Part], hall: Hall, time: float, at: float3,
@@ -191,6 +195,7 @@ def returned(parts: list[Part], hall: Hall, time: float, at: float2,
     return total * OVER
 
 
-def by_lamps(color: float3, glow: float3) -> float3:
-    # A colour in the dark of the hall, with the lamps' light on it.
-    return light.tonemap_aces(color * (DIM + glow))
+def by_lamps(color: float3, glow: float3, gleam: float3) -> float3:
+    # A colour in the dark of the hall, with the lamps' light on it, and
+    # what of their light comes back from it as it is.
+    return light.tonemap_aces(color * (DIM + glow) + gleam)
