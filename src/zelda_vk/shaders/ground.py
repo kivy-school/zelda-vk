@@ -1,10 +1,10 @@
 from pyspirv import *  # type: ignore
-from pyspirv.stdlib.fragment.light import occlusion  # type: ignore
-from pyspirv.stdlib.fragment.noise import gradient_noise  # type: ignore
+from pyspirv.stdlib.fragment.light import (  # type: ignore
+    drop_shadow, occlusion)
 from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
 from hall import Hall, Part  # type: ignore
-from sky import Sky, lighted, toned  # type: ignore
-from temple import cushion, inside  # type: ignore
+from sky import SHADE, Sky, lighted, toned  # type: ignore
+from temple import inside  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
@@ -356,22 +356,51 @@ def slope(masks: Texture, ground: Ground, at: float2, soil: float3,
         detail(at + float2(0.0, 1.0), soil, snow) - here)
 
 
-# The cliff's rock stands in columns, each broken once by a ledge. How far
-# the piece over the ledge stands out of the wall at most, and how much
-# further or less far the piece under it; how deep the cracks between two
-# columns lie behind the wall, and how far in from a crack a column is
-# worn round. For the piece under a ledge: how far down from its top its
-# front is worn round, and by how much.
-JUT = 5.0
-STEP = 11.0
-CLEFT = 3.5
-ROUNDED = 7.0
-LIP = 4.0
-BEVEL = 1.4
-# How much the top of a ledge leans away from the eye, where the front of
-# the rock is flat to it; and how deep the rock is fluted, up and down.
-LEVEL = 0.9
-ROUGH = 0.55
+# The cliff's rock stands in columns, each broken once by a ledge, and no
+# piece of one stands as far out of the wall as the next: how far at most.
+# None of that is painted on it. The eye's line is followed to the piece it
+# meets, as it is into the dunes, and what tells how far each stands out is
+# the light: how its face leans, the shadow of what stands before it
+# towards the sun, and the shade in the corners where it is behind
+# another.
+RELIEF = 8.0
+# How much the face of a piece leans, none like the next, and how much
+# more the top of a ledge leans away from the eye: it takes a little more
+# of the light than the face under it, and no more than that, so that it
+# is not a pale line.
+ASKEW = 0.3
+LEVEL = 0.1
+# The shade in a corner: how far it reaches at least and for a unit of
+# what stands before it, how much of the light it takes, and how much
+# stands before it when it takes all of that.
+NOOK = 1.5
+NOOK_FAR = 1.6
+NOOK_DARK = 0.4
+NOOK_DEEP = 2.0
+# How soft the edge of a shadow is that one piece throws on another, at
+# the least.
+SHADOW = 0.9
+
+
+def pieces(column: float, tall: float) -> float3:
+    # A column of the cliff: how high its ledge is, and how far the piece
+    # over that and the piece under it stand out of the wall.
+    return float3(
+        tall * (0.22 + 0.5 * rand(float2(column, 9.0))),
+        RELIEF * rand(float2(column, 23.0)),
+        RELIEF * rand(float2(column, 41.0)))
+
+
+def stood(piece: float3, high: float, soft: float) -> float:
+    # How far a column stands out of the wall at a height.
+    return mix(piece.z, piece.y, smoothstep(-soft, soft, high - piece.x))
+
+
+def nook(far: float, deep: float) -> float:
+    # How much of the light is left `far` from what stands `deep` further
+    # out of the wall.
+    return occlusion(far, NOOK + NOOK_FAR * max(deep, 0.0),
+                     NOOK_DARK * clamp(deep / NOOK_DEEP, 0.0, 1.0))
 
 
 def cliff(spot: float2, wall: float4, soft: float, sky: Sky) -> float3:
@@ -383,88 +412,69 @@ def cliff(spot: float2, wall: float4, soft: float, sky: Sky) -> float3:
     seed = rand(float2(column, 2.0))
     color = mix(ROCK, ROCK_LIGHT, step(0.62, seed))
     color = mix(color, ROCK_DARK, step(seed, 0.28))
-    # A ledge across each. The piece over it and the piece under it stand
-    # out of the wall, neither as far as the other, and both are worn
-    # round to the cracks at their sides.
-    ledge = wall.w * (0.22 + 0.5 * rand(float2(column, 9.0)))
-    crack = abs(across - 0.5)
-    block = cushion(float2((across - 0.5) * 30.0, 0.0),
-                    float2(15.0, 1000.0), 0.0, ROUNDED)
-    over = JUT * rand(float2(column, 23.0))
-    under = max(over + STEP * (rand(float2(column, 41.0)) - 0.25), 0.0)
-    upper = (over + CLEFT) * block.x - CLEFT
-    lower = (under + CLEFT) * block.x - CLEFT
-    lip = clamp(lower - upper, 0.0, BEVEL)
     # The eye looks at the wall from the south and from above, so what
     # stands out of it shows further down the screen. Its line comes down
-    # to the wall: it meets the piece over the ledge, or passes before it
-    # and meets the top of the piece under it, or the front of that.
-    stand = upper
-    high = local.y + upper
-    out = upper
-    top = 0.0
-    fall = 0.0
-    if high < ledge:
-        stand = lower
-        line = ledge - local.y
-        if line <= lower - lip:
-            top = 1.0
-            high = ledge
-            out = line
-        else:
-            worn = 0.0
-            high = local.y + lower
-            for again in range(2):
-                worn = clamp(1.0 - (ledge - high) / LIP, 0.0, 1.0)
-                high = local.y + lower - lip * worn * worn
-            worn = clamp(1.0 - (ledge - high) / LIP, 0.0, 1.0)
-            out = lower - lip * worn * worn
-            fall = 2.0 * lip * worn / LIP
-    # What stands further out is in more of the light from all around.
-    color *= 0.84 + 0.22 * min((stand + CLEFT) / (JUT + CLEFT), 1.2)
-    # The top of a ledge is worn pale, and snow lies on the upper ones.
-    color = mix(color, SLAB, top * 0.75)
-    color = mix(color, SNOW, top * smoothstep(0.5, 0.72, ledge / wall.w) * 0.85)
-    # The light, by how the rock leans there: round to a crack, back
-    # under its ledge, level on top of it; and it is fluted all the way
-    # up.
-    rise = float2((over + CLEFT) * block.y, 0.0)
-    if top > 0.5:
-        rise = float2(0.0, -LEVEL)
-    elif high < ledge:
-        rise = float2((under + CLEFT) * block.y, -fall)
-    grain = float2(lean * 0.15, high * 0.04)
-    here = gradient_noise(grain)
-    rise += float2(gradient_noise(grain + float2(0.3, 0.0)) - here,
-                   gradient_noise(grain + float2(0.0, 0.3)) - here) * (
-                       ROUGH * (1.0 - 0.6 * top))
-    color = lighted(color, rise, sky)
-    # Less light under a piece that hangs over, and at the back of a
-    # ledge's top.
-    if top > 0.5:
-        color *= occlusion(out - upper, 3.5, 0.35)
-    elif stand < upper and high < ledge:
-        color *= occlusion(ledge - high, (upper - stand) * 2.0, 0.45)
-    # The cracks, and the edge of each ledge: a line where the rock ends
-    # before what is behind it, and a thin one at the back of its top.
+    # to the wall: it meets the piece over the ledge, or passes under that
+    # one and meets the piece under the ledge, on its top where that
+    # stands further out, or on its face.
+    own = pieces(column, wall.w)
+    ledge = own.x
+    below = ledge - own.y - local.y
+    lower = step(0.0, below)
+    out = mix(own.y, min(ledge - local.y, own.z), lower)
+    level = lower * (1.0 - smoothstep(-soft, soft, ledge - local.y - own.z))
+    high = local.y + out
+    # The light, by how the rock leans there: the face of a piece as it
+    # happens to, the top of a ledge a little further from the eye.
+    tilt = (float2(rand(float2(column, 57.0 + lower)),
+                   rand(float2(column, 73.0 + lower))) - 0.5) * ASKEW
+    color = lighted(color, tilt - float2(0.0, LEVEL * level), sky)
+    # The shade in its corners: beside a column that stands further out,
+    # under the piece over the ledge where that one does, and at the back
+    # of the ledge's top.
+    left = pieces(column - 1.0, wall.w)
+    right = pieces(column + 1.0, wall.w)
+    near = across * 30.0
+    color *= nook(near, stood(left, high, soft) - out) * nook(
+        30.0 - near, stood(right, high, soft) - out)
+    color *= mix(1.0, nook(below, max(own.y - own.z, NOOK_DEEP * level)),
+                 lower)
+    # The shadow of the column on the side the light comes from. The line
+    # to the light climbs out of the wall as it goes there, and up it: the
+    # shadow lies where that column still stands before the line when it
+    # gets there.
+    reach = sky.shade.xy
+    lit_left = step(0.0, reach.x)
+    far = mix(30.0 - near, near, lit_left)
+    climb = far / max(abs(reach.x), 0.05)
+    before = stood(mix(right, left, lit_left), high - reach.y * climb,
+                   soft) - out
+    long = abs(reach.x) * before
+    cover = drop_shadow(far - long, SHADOW + sky.shade.w * max(
+        before, 0.0)) * smoothstep(0.0, 1.0, long)
+    # And of the piece over the ledge on the one under it.
+    hang = own.y - own.z
+    if lower > 0.5 and hang > 0.0:
+        cover = max(cover, drop_shadow(
+            ledge - high + reach.y * hang, SHADOW + sky.shade.w * hang))
+    color = mix(color, SHADE, cover * sky.shade.z)
+    # The cracks between the columns, and the line of each ledge: where
+    # the piece over it ends.
+    crack = abs(across - 0.5)
     color = mix(color, ROCK_LINE, smoothstep(0.45, 0.48, crack))
-    front = max(lower - lip, upper)
-    back = abs(local.y - ledge + upper)
-    color = mix(color, ROCK_LINE, (1.0 - smoothstep(0.3, 1.0, back)) * mix(
-        1.0, 0.6, step(upper + 0.5, front)))
-    color = mix(color, ROCK_LINE, 1.0 - smoothstep(
-        0.8, 1.7, abs(local.y - ledge + front)))
+    color = mix(color, ROCK_LINE, 1.0 - smoothstep(0.8, 1.7, abs(below)))
     # Darker towards its foot, where grass stands before it.
     color = mix(color, ROCK_DARK, (1.0 - smoothstep(0.0, 46.0, local.y)) * 0.6)
     tuft = local.y - 4.0 - 7.0 * abs(sin(local.x * 0.19)) * rand(
         float2(floor(local.x * 0.19 / 3.1416), 4.0))
     color = mix(color, MEADOW_DARK, 1.0 - smoothstep(-soft, soft, tuft))
     # The snow that hangs over its top, and the shade under that.
-    hang = wall.w - local.y - 10.0 - 5.0 * sin(local.x * 0.11) - 3.0 * sin(
+    hang_over = wall.w - local.y - 10.0 - 5.0 * sin(local.x * 0.11) - 3.0 * sin(
         local.x * 0.047 + 1.0)
-    color = mix(color, ROCK_LINE, (1.0 - smoothstep(0.0, 13.0, hang)) * 0.55)
-    color = mix(color, SNOW_LINE, 1.0 - smoothstep(1.2, 1.2 + soft * 2.0, abs(hang)))
-    return mix(color, snowfield(spot), 1.0 - smoothstep(-soft, soft, hang))
+    color = mix(color, ROCK_LINE, (1.0 - smoothstep(0.0, 13.0, hang_over)) * 0.55)
+    color = mix(color, SNOW_LINE, 1.0 - smoothstep(
+        1.2, 1.2 + soft * 2.0, abs(hang_over)))
+    return mix(color, snowfield(spot), 1.0 - smoothstep(-soft, soft, hang_over))
 
 
 def flight(spot: float2, stairs: float4, soft: float) -> float3:
