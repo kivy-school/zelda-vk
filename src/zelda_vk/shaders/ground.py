@@ -1,4 +1,5 @@
 from pyspirv import *  # type: ignore
+import pyspirv.stdlib.fragment.sdf as sdf  # type: ignore
 from pyspirv.stdlib.fragment.light import (  # type: ignore
     drop_shadow, occlusion)
 from pyspirv.stdlib.fragment.surface import bump  # type: ignore
@@ -141,28 +142,19 @@ def second(masks: Texture, ground: Ground, spot: float2) -> float3:
 
 
 def edge(value: float, soft: float) -> float:
-    # 1 inside a mask, 0 outside it.
-    return smoothstep(0.5 - soft, 0.5 + soft, value)
+    # 1 inside a mask, 0 outside it: its edge is where it is a half.
+    return sdf.fill_smooth(0.5 - value, soft)
 
 
 def rim(value: float, soft: float, wide: float = RIM) -> float:
     # 1 on the line round a mask.
-    return 1.0 - smoothstep(wide, wide + soft * 2.0, abs(value - 0.5))
+    return sdf.stroke_smooth(value - 0.5, (wide + soft) * 2.0, soft)
 
 
 def within(spot: float2, box: float4, soft: float) -> float:
     # How far inside a box, in units: over `soft` it is 1.
-    low = spot - box.xy
-    high = box.xy + box.zw - spot
-    return smoothstep(
-        -soft, soft, min(min(low.x, low.y), min(high.x, high.y)))
-
-
-def dash(at: float2, start: float2, end: float2) -> float:
-    # How far from a stroke.
-    along = end - start
-    part = clamp(dot(at - start, along) / dot(along, along), 0.0, 1.0)
-    return length(at - start - along * part)
+    half = box.zw * 0.5
+    return sdf.fill_smooth(sdf.sd_box(spot - box.xy - half, half), soft)
 
 
 def glints(spot: float2, time: float) -> float:
@@ -211,9 +203,9 @@ def blades(spot: float2) -> float:
     local = (fract(spot / size) - 0.5) * size
     local -= float2(rand(cell + 3.3) - 0.5, rand(cell + 8.1) - 0.5) * 30.0
     far = min(
-        dash(local, float2(0.0, 0.0), float2(0.0, 9.0)),
-        min(dash(local, float2(-2.5, 0.0), float2(-6.5, 6.5)),
-            dash(local, float2(2.5, 0.0), float2(6.5, 6.5))))
+        sdf.sd_segment(local, float2(0.0, 0.0), float2(0.0, 9.0)),
+        min(sdf.sd_segment(local, float2(-2.5, 0.0), float2(-6.5, 6.5)),
+            sdf.sd_segment(local, float2(2.5, 0.0), float2(6.5, 6.5))))
     return (1.0 - smoothstep(0.9, 1.7, far)) * step(0.42, seed)
 
 

@@ -223,8 +223,8 @@ def shadow(pictures: Texture, at: float2, over: float, edge: float4,
 
 def within(at: float2, edge: float4) -> float:
     # 1 in its picture on the sheet, 0 past its edges.
-    return step(sdf.sd_box(
-        at - (edge.xy + edge.zw) * 0.5, (edge.zw - edge.xy) * 0.5), 0.0)
+    return sdf.fill(sdf.sd_box(
+        at - (edge.xy + edge.zw) * 0.5, (edge.zw - edge.xy) * 0.5))
 
 
 def bare(pictures: Texture, at: float2, edge: float4) -> float:
