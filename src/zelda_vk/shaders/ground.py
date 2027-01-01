@@ -1,16 +1,19 @@
 from pyspirv import *  # type: ignore
 from pyspirv.stdlib.fragment.light import (  # type: ignore
     drop_shadow, occlusion)
+from pyspirv.stdlib.fragment.surface import bump  # type: ignore
 from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
-from hall import Hall, Part  # type: ignore
-from sky import SHADE, Sky, lighted, toned  # type: ignore
+from hall import Hall, Part, shone  # type: ignore
+from sky import SHADE, Sky, lamped, lighted, toned  # type: ignore
 from temple import inside  # type: ignore
 
 # The ground of the map, all the camera shows of it in one pass: the sea
 # that moves, the shore, and the land in its kinds. Where each begins is
 # read from masks Skia drew once; everything else is worked out here, and
 # is as sharp in a window of any size. In the temple, a map of its own,
-# it is the temple's floor and walls instead.
+# it is the temple's floor and walls instead. On the land the sky lights
+# it, and what the spells light besides: the hall's lamps, while the
+# camera is not in it.
 
 # How fast a mask rises across its edge, for a unit of the world: its edge
 # is 6 units soft.
@@ -547,6 +550,8 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     color = mix(color, side, edge(above.r, soft))
 
     ashore = edge(here.r, soft)
+    # How the ground leans, for its lamps: flat where it is not land.
+    lean = float2(0.0)
     # The land is painted where the eye's line meets it.
     at = sunk(masks, ground, spot, unit)
     there = first(masks, ground, at)
@@ -576,7 +581,8 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
         brink = soil.r + 0.5 - BRINK + RIM
         top = mix(top, trail(at), edge(brink, soft))
         # The light, by how the ground leans.
-        top = lighted(top, slope(masks, ground, at, soil, snow), sky)
+        lean = slope(masks, ground, at, soil, snow)
+        top = lighted(top, lean, sky)
         top = mix(top, DUNE_LINE, rim(soil.b, soft * 0.5, RIM * 0.5))
         top = mix(top, DIRT_LINE, rim(brink, soft))
         # The edge of the land that faces the light.
@@ -602,4 +608,17 @@ def fragment(spot: float2, time: float, resolution: float2, masks: Texture,
     crossed = within(spot, ground.bridge, reach)
     if crossed > 0.0:
         color = mix(color, planks(spot, ground.bridge, reach), crossed)
-    return float4(toned(color, sky), 1.0)
+    shown = toned(color, sky)
+    lamps = int(hall.count.y)
+    if lamps > 0:
+        # What burns or glows on the land: its light falls on the ground
+        # by how that leans to it, on top of the sky's.
+        facing = bump(float3(0.0, 0.0, 1.0),
+                      lean * (1.0 - walled) * (1.0 - crossed), 1.0)
+        first = int(hall.count.x)
+        glow = float3(0.0)
+        for index in range(lamps):
+            glow += shone(parts[first + index], index, time,
+                          float3(spot, 0.0), facing, 0.0)
+        shown += color * lamped(glow, sky)
+    return float4(shown, 1.0)

@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 # of its own: three rooms between walls in the rock, dark, lit by the
 # torches on its walls, by the fire in its hall, by the light of the
 # land in the way out, and by whatever else burns or glows in it: the
-# spirits that live there, and the fire spell.
+# spirits that live there, and the spells.
 
 # A half tile: what its plan is told in.
 UNIT: float = 32.0
@@ -252,20 +252,15 @@ class Temple:
 
     def update(self, dt: float) -> None:
         level = self.level
-        hall = self.hall
         if level.map is self.inside:
             self.time += dt
             self.fire.burn((self.time / DANCE) % 1.0)
-            self._light()
             player = level.player
             if (not player.led
                     and player.hitbox.y < self.bottom - WAY + LEAVES):
                 # Out into the light, and out of the small one's door.
                 level.go(self.inner, self.outer)
             return
-        if hall.there:
-            hall.there = False
-            hall.changed()
         state = self.state
         if state == GONE:
             guard = self.guard
@@ -338,13 +333,13 @@ class Temple:
         else:
             actor.shift(0.0, dy)
 
-    def _light(self) -> None:
-        # What shines in the temple and what throws a shade, as it is now.
+    def light(self) -> None:
+        # What shines in the temple and what throws a shade, as it is
+        # now: its lamps, with none there yet. The level adds those of
+        # the spells.
         level = self.level
         hall = self.hall
-        hall.there = True
         lamps = hall.lamps
-        lamps.clear()
         # The way out is lit by what the hour makes of the day.
         sky = level.sky
         day = self.day
@@ -372,20 +367,6 @@ class Temple:
                     lamp.kind = FLAME
                     lamp.shine(HOT, 1.9)
                 lamps.append(lamp)
-        burns = level.effects.durations["flame"]
-        for flame in level.flames:
-            if flame.time > 0.0 and len(lamps) < LAMPS:
-                lamp = spare[used]
-                used += 1
-                lamp.x = flame.center_x
-                lamp.y = flame.y + 8.0
-                lamp.high = 20.0
-                lamp.reach = 170.0
-                lamp.kind = FLAME
-                # It flares up, and dies down.
-                gone = 1.0 - flame.time / burns
-                lamp.shine(HOT, 1.8 * min(1.0, gone * 5.0, (1.0 - gone) * 3.0))
-                lamps.append(lamp)
 
         rounds = hall.rounds
         rounds.clear()
@@ -408,7 +389,6 @@ class Temple:
                 shade.y = monster.hitbox.y
                 shade.radius = monster.kind.size * 0.2
                 rounds.append(shade)
-        hall.changed()
 
     def reset(self) -> None:
         # The small one back under the sand, as when the level starts.
@@ -419,7 +399,3 @@ class Temple:
         self.state = GONE
         self.risen = 0.0
         self.time = 0.0
-        hall = self.hall
-        if hall.there:
-            hall.there = False
-            hall.changed()

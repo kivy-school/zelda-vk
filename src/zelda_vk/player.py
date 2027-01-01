@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from math import hypot, sin, tau
-from random import uniform
 from typing import TYPE_CHECKING
 
 from .kiventx.actor import Actor
@@ -14,7 +13,6 @@ from .settings import (
     CAST_TIME,
     ENERGY,
     ENERGY_GAIN,
-    FLAMES,
     HEALTH,
     HURT_TIME,
     MAGIC,
@@ -194,19 +192,9 @@ class Player(Actor):
                 return
             self.health = min(self.stats[HEALTH], self.health + spell.strength)
             level.hud.health = self.health
-            level.effects.play("aura", self.x, self.y)
-            level.effects.play("heal", self.x, self.y + TILE_SIZE)
+            level.heal()
         else:
-            # A line of flames ahead, each a little off the line.
-            ahead_x, ahead_y = AHEAD[self.facing]
-            spread = TILE_SIZE / 3
-            for index in range(1, FLAMES + 1):
-                level.burn(
-                    self.x + ahead_x * index * TILE_SIZE
-                    + uniform(-spread, spread),
-                    self.y + ahead_y * index * TILE_SIZE
-                    + uniform(-spread, spread),
-                    self.stats[MAGIC] + spell.strength)
+            level.blaze(self.stats[MAGIC] + spell.strength)
         self.energy -= spell.cost
         level.hud.energy = self.energy
         self.busy = self.acting = CAST_TIME

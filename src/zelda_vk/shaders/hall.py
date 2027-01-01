@@ -31,11 +31,13 @@ OVER = 0.34
 # Towards the eye, 1 long: it looks from the south and from above, as
 # much of the one as of the other.
 EYE = float3(0.0, -0.7071, 0.7071)
-# The kinds of lamp: one that shines evenly, a flame, and a flame in a
-# holder on a wall, which the ground paints there.
+# The kinds of lamp: one that shines evenly, a flame, a flame in a holder
+# on a wall, which the ground paints there, and the fire of a spell, in
+# which what stands there burns.
 EVEN = 0.0
 FLAME = 1.0
 TORCH = 2.0
+BLAZE = 3.0
 
 
 class Hall:

@@ -7,11 +7,12 @@ if TYPE_CHECKING:
     from kivy_vk.graphics.vk_instructions import ShaderBuffer, VkShader
 
 # The kinds of lamp, as the shaders know them: one that shines evenly, a
-# flame, which flickers, and a flame in a holder on a wall, which the
-# ground paints there.
+# flame, which flickers, a flame in a holder on a wall, which the ground
+# paints there, and the fire of a spell, in which what stands there burns.
 EVEN: float = 0.0
 FLAME: float = 1.0
 TORCH: float = 2.0
+BLAZE: float = 3.0
 # How many lamps the shaders take.
 LAMPS: int = 16
 

@@ -276,7 +276,8 @@ def inside(spot: float2, time: float, unit: float, hall: Hall,
         first = int(hall.count.x)
         for index in range(int(hall.count.y)):
             lamp = parts[first + index]
-            if (lamp.tint.w >= TORCH and abs(at.y - lamp.place.y - OUT) < 2.0
+            if (abs(lamp.tint.w - TORCH) < 0.5
+                    and abs(at.y - lamp.place.y - OUT) < 2.0
                     and abs(at.x - lamp.place.x) < 40.0):
                 lit = torch(lit, at.x - lamp.place.x,
                             seen.high - lamp.place.z, lamp.place.x,

@@ -189,9 +189,9 @@ class Stand:
 class Scene:
     # The input of the stage's shader: what the camera shows of the world,
     # how large the sheet is in pixels, how many shadows are drawn (one
-    # of each stand, or none), and the stands that are in sight, from the
-    # back to the front.
-    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 2f 24x f 12x")
+    # of each stand, or none), how many stands are in sight, and those
+    # stands, from the back to the front.
+    HEAD: ClassVar[struct.Struct] = struct.Struct("<4f 2f 24x 2f 8x")
     NONE: ClassVar[struct.Struct] = struct.Struct("<64x")
 
     def __init__(self) -> None:
@@ -210,7 +210,8 @@ class Scene:
     def pack(self, buffer: ShaderBuffer) -> None:
         buffer.pack(
             self.HEAD, self.left, self.bottom, self.width, self.height,
-            self.sheet_width, self.sheet_height, self.shadows)
+            self.sheet_width, self.sheet_height, self.shadows,
+            len(self.shown))
         for stand in self.shown:
             stand.pack(buffer)
         if not self.shown:
@@ -226,6 +227,8 @@ class Stage(GameSystem):
     # first, and before them the shadow each throws. On the land the sky
     # lights them, the one `under()` says; in a hall its lamps do:
     # `light()` says which.
+
+    STANDS: ClassVar[str] = "uInput_list_Stand"
 
     def __init__(self, **kwargs: object) -> None:
         super().__init__(**kwargs)
@@ -253,6 +256,13 @@ class Stage(GameSystem):
         # The sky whose light falls on what stands on the land.
         self.sky: Sky = sky
         sky.light(self.shader)
+
+    def show(self, shader: VkShader) -> None:
+        # Give what stands on the map, and the sheet with its pictures,
+        # to another shader that takes them: one that draws something
+        # which stands among them.
+        shader.set_block(self.STANDS, self.scene)
+        shader.set_texture("pictures", self.sheet)
 
     def _update(self, dt: float) -> None:
         # Once a frame, not in steps of a fixed length.

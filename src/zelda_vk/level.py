@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import hypot
+from math import hypot, sqrt
 from random import choice
 from typing import TYPE_CHECKING
 
@@ -9,14 +9,14 @@ from .art.monsters import KINDS
 from .art.props import grass, objects
 from .art.terrain import Terrain
 from .art.weapons import WeaponArt
-from .kiventx.hall import Hall
+from .kiventx.hall import BLAZE, LAMPS, Hall, Lamp
 from .kiventx.rect import Rect
 from .kiventx.sky import Sky
 from .kiventx.tile import Tile
 from .kiventx.util import import_csv_layout
 from .maps import Door, Map
 from .monster import Monster
-from .player import Player
+from .player import AHEAD, Player
 from .rigs import PropPicture
 from .settings import (
     DAY,
@@ -46,8 +46,9 @@ if TYPE_CHECKING:
 
     from .app import Game
     from .art.monsters import MonsterArt
-    from .kiventx.effects import Effects
+    from .kiventx.effects import Effects, Spark
     from .kiventx.grid import Grid
+    from .kiventx.hall import Color
     from .kiventx.ground import Ground
     from .kiventx.input import Controls
     from .kiventx.stage import Stage
@@ -55,14 +56,39 @@ if TYPE_CHECKING:
     from .ui import Hud
 
 
+# The light of the spells, on the map the level is on. Of a flame of the
+# fire spell: its colour, how bright it is at its most, how far it shines,
+# how high over the ground it is, and how far over its foot the middle is
+# of what it burns. And of the healing, round the player: the first four
+# of those, and how many seconds it takes to go.
+FIRE_LIGHT: Color = (1.0, 0.56, 0.24)
+FIRE_BRIGHT: float = 1.8
+FIRE_REACH: float = 170.0
+FIRE_HIGH: float = 26.0
+FIRE_FOOT: float = 30.0
+# The seconds the fire takes to spread to the end of its line, and how
+# long a flame of it burns.
+FIRE_SPREAD: float = 0.22
+FIRE_TIME: float = 0.75
+HEAL_LIGHT: Color = (0.42, 1.0, 0.46)
+HEAL_BRIGHT: float = 1.7
+HEAL_REACH: float = 200.0
+HEAL_HIGH: float = 26.0
+HEAL_TIME: float = 1.0
+
+
 class Flame(Rect):
-    # Where a flame of the fire spell burns, for `time` more seconds.
-    __slots__ = ("damage", "time")
+    # Where a flame of the fire spell burns: in `wait` seconds, when the
+    # fire has spread there, for `time` seconds. And the light it gives.
+    __slots__ = ("damage", "lamp", "time", "wait")
 
     def __init__(self) -> None:
         super().__init__(0.0, 0.0, 44.0, 48.0)
         self.damage: float = 0.0
+        self.wait: float = 0.0
         self.time: float = 0.0
+        self.lamp: Lamp = Lamp(
+            high=FIRE_HIGH, reach=FIRE_REACH, kind=BLAZE)
 
 
 # Seconds a map takes to go dark when the player has left it through a
@@ -85,8 +111,18 @@ class Level:
         self.stage: Stage = self.gameworld.system_manager["stage"]
         self.effects: Effects = self.gameworld.system_manager["effects"]
         self.effects.load(EFFECTS)
+        # Under what stands on the map: the far side of what goes round
+        # somebody. And what burns stands among it.
+        self.stage.canvas.before.add(self.effects.behind)
+        self.effects.among(self.stage)
         self.cut_grass: list[Tile] = []
         self.flames: list[Flame] = [Flame() for _ in range(4 * FLAMES)]
+        # The light of the healing, the seconds that are left of it, and
+        # what plays round the player meanwhile.
+        self.mend: Lamp = Lamp(high=HEAL_HIGH, reach=HEAL_REACH)
+        self.healing: float = 0.0
+        self.mending: Spark | None = None
+        self.glowing: Spark | None = None
         self._view: list[float] = [0.0, 0.0, 0.0, 0.0]
 
         self.blocks: list[list[str]] = import_csv_layout(
@@ -125,10 +161,12 @@ class Level:
 
         self.load_graphics()
         self.create_map()
-        # The temple of the raccoon's island: a map of its own, which the
-        # ground paints while the level is on it, and whose lamps light
-        # whoever stands in it.
-        hall = Hall()
+        # The lamps of the map the level is on, for the ground and for
+        # what stands on it, and the hall they shine in. The temple of
+        # the raccoon's island is that hall: a map of its own, which the
+        # ground paints while the level is on it. On the land, where the
+        # sky lights everything, the lamps are what the spells light.
+        hall = self.hall = Hall()
         self.ground.light(hall)
         self.stage.light(hall)
         self.temple: Temple = Temple(self, hall)
@@ -233,6 +271,7 @@ class Level:
         self.monsters = to.monsters
         for flame in self.flames:
             flame.time = 0.0
+        self.healing = 0.0
         self.effects.clear()
 
     def arrive(self) -> None:
@@ -249,6 +288,7 @@ class Level:
         player.show()
         self._veil()
         self.temple.update(0.0)
+        self.light()
         self.follow()
 
     def _veil(self) -> None:
@@ -281,6 +321,9 @@ class Level:
                 if self.dark >= 1.0:
                     self.arrive()
             self._veil()
+            # What burns goes on burning, and hurts nobody.
+            self.burning(dt, False)
+            self.light()
             self.effects.advance(dt)
             self.follow()
             return
@@ -291,14 +334,12 @@ class Level:
         self._veil()
         if player.striking:
             self.hit(player.weapon_box, player.damage)
-        for flame in self.flames:
-            if flame.time > 0.0:
-                flame.time -= dt
-                self.hit(flame, flame.damage)
+        self.burning(dt, True)
         for monster in self.monsters:
             if monster.alive:
                 monster.update(dt)
         self.temple.update(dt)
+        self.light()
         self.effects.advance(dt)
         self.follow()
 
@@ -318,15 +359,105 @@ class Level:
                     and monster.touches(box)):
                 monster.hurt(damage)
 
-    def burn(self, x: float, y: float, damage: float) -> None:
+    def blaze(self, damage: float) -> None:
+        # The fire spell: a line of ground ahead of the player catches
+        # fire, from him outward.
+        player = self.player
+        facing = player.facing
+        ahead_x, ahead_y = AHEAD[facing]
+        x = player.x
+        y = player.hitbox.y
+        middle = (FLAMES + 1) * TILE_SIZE / 2
+        self.effects.play(
+            "fire_" + facing, x + ahead_x * middle, y + ahead_y * middle)
+        for index in range(1, FLAMES + 1):
+            self.burn(
+                x + ahead_x * index * TILE_SIZE,
+                y + ahead_y * index * TILE_SIZE, damage,
+                FIRE_SPREAD * (1.0 - sqrt(1.0 - (index - 0.5) / FLAMES)))
+
+    def burn(self, x: float, y: float, damage: float, wait: float) -> None:
+        # A flame on the ground at a place, in `wait` seconds.
         for flame in self.flames:
             if flame.time <= 0.0:
                 flame.x = x - flame.width / 2
-                flame.y = y - flame.height / 2
+                flame.y = y + FIRE_FOOT - flame.height / 2
                 flame.damage = damage
-                flame.time = self.effects.durations["flame"]
-                self.effects.play("flame", x, y)
+                flame.wait = wait
+                flame.time = FIRE_TIME
+                lamp = flame.lamp
+                lamp.x = x
+                lamp.y = y
                 return
+
+    def burning(self, dt: float, hurts: bool) -> None:
+        # The spells go on: each flame catches and burns down, and the
+        # healing fades.
+        for flame in self.flames:
+            if flame.time > 0.0:
+                if flame.wait > 0.0:
+                    flame.wait -= dt
+                else:
+                    flame.time -= dt
+                    if hurts:
+                        self.hit(flame, flame.damage)
+        if self.healing > 0.0:
+            self.healing -= dt
+
+    def heal(self) -> None:
+        # The healing round the player: what plays there, and its light.
+        player = self.player
+        effects = self.effects
+        self.glowing = effects.play("heal_glow", player.x, player.y)
+        self.mending = effects.play("heal", player.x, player.hitbox.y)
+        self.healing = HEAL_TIME
+
+    def shine(self, lamps: list[Lamp]) -> None:
+        # The light of the spells, with the lamps there are already, as
+        # many as there is room for: the healing, which comes at once,
+        # goes slowly and stays round the player with what plays there;
+        # and each flame, which flares up and dies down.
+        if self.healing > 0.0:
+            player = self.player
+            feet = player.hitbox.y
+            spark = self.mending
+            if spark is not None:
+                spark.x = player.x
+                spark.y = feet
+            spark = self.glowing
+            if spark is not None:
+                spark.x = player.x
+                spark.y = player.y
+            if len(lamps) < LAMPS:
+                lamp = self.mend
+                lamp.x = player.x
+                lamp.y = feet
+                left = self.healing / HEAL_TIME
+                lamp.shine(HEAL_LIGHT, HEAL_BRIGHT * min(
+                    1.0, (1.0 - left) * 10.0, left * 1.6))
+                lamps.append(lamp)
+        for flame in self.flames:
+            if flame.time > 0.0 and flame.wait <= 0.0 and len(lamps) < LAMPS:
+                gone = 1.0 - flame.time / FIRE_TIME
+                lamp = flame.lamp
+                lamp.shine(FIRE_LIGHT, FIRE_BRIGHT * min(
+                    1.0, gone * 6.0, (1.0 - gone) * 3.0))
+                lamps.append(lamp)
+
+    def light(self) -> None:
+        # The lamps of the map the level is on, as they are now: the
+        # temple's own in it, and on either map what the spells light.
+        hall = self.hall
+        lamps = hall.lamps
+        lit = len(lamps)
+        lamps.clear()
+        inside = self.map is self.temple.inside
+        if inside:
+            self.temple.light()
+        self.shine(lamps)
+        if inside or lit or lamps or hall.there:
+            hall.there = inside
+            hall.changed()
 
     def follow(self) -> None:
         # The camera shows the player in the middle, and stops at the
@@ -373,6 +504,7 @@ class Level:
         self.temple.reset()
         self.player.reset()
         self.player.place(*self.start)
+        self.light()
         self.show_stats()
 
     def show_stats(self) -> None:
