@@ -1,6 +1,8 @@
 from pyspirv import *  # type: ignore
 import pyspirv.stdlib.fragment.light as light  # type: ignore
 import pyspirv.stdlib.fragment.sdf as sdf  # type: ignore
+from pyspirv.stdlib.fragment.easing import quad_out  # type: ignore
+from pyspirv.stdlib.fragment.matrix import rotate2d  # type: ignore
 from pyspirv.stdlib.vertex.quad import quad_uv  # type: ignore
 from fire import fiery, pulled, rand, torn, tuft  # type: ignore
 from sky import Sky, toned  # type: ignore
@@ -110,16 +112,6 @@ def vertex(vertex_index: int, instance_index: int, resolution: float2,
         soft=2.0 / (tall * scale.y), front=front)
 
 
-def ease(part: float) -> float:
-    # Fast at first, then slower.
-    return 1.0 - (1.0 - part) * (1.0 - part)
-
-
-def fill(far: float, soft: float) -> float:
-    # 1 inside a shape, from how far outside it a place is.
-    return 1.0 - smoothstep(-soft, soft, far)
-
-
 def over(under: float4, color: float3, cover: float) -> float4:
     return under * (1.0 - cover) + float4(color * cover, cover)
 
@@ -127,27 +119,8 @@ def over(under: float4, color: float3, cover: float) -> float4:
 def inked(under: float4, far: float, color: float3, line: float3,
           soft: float) -> float4:
     # A shape in its colour, lined in another.
-    lined = over(under, line, fill(far - LINE, soft))
-    return over(lined, color, fill(far, soft))
-
-
-def turned(at: float2, angle: float) -> float2:
-    c = cos(angle)
-    s = sin(angle)
-    return float2(at.x * c + at.y * s, at.y * c - at.x * s)
-
-
-def dash(at: float2, start: float2, end: float2) -> float:
-    # How far from a stroke.
-    along = end - start
-    part = clamp(dot(at - start, along) / dot(along, along), 0.0, 1.0)
-    return length(at - start - along * part)
-
-
-def leaf(at: float2) -> float:
-    # How far outside a leaf that lies along x, a quarter long.
-    return max(length(at - float2(0.0, 0.144)),
-               length(at + float2(0.0, 0.144))) - 0.194
+    lined = over(under, line, sdf.fill_smooth(far - LINE, soft))
+    return over(lined, color, sdf.fill_smooth(far, soft))
 
 
 def glint(at: float2, size: float) -> float:
@@ -165,15 +138,17 @@ def leaves(local: float2, age: float, seed: float, tint: float3,
     for index in range(7):
         own = rand(seed * 13.0 + index * 1.7)
         angle = seed * TURN + index * 0.898 + own
-        reach = (0.12 + 0.6 * ease(age)) * (0.5 + 0.5 * own)
+        reach = (0.12 + 0.6 * quad_out(age)) * (0.5 + 0.5 * own)
         middle = (float2(cos(angle), sin(angle)) * reach
                   + float2(0.0, 0.25 - 0.6 * age * age))
         whirl = angle + age * 5.5
         middle = mix(middle, float2(cos(whirl), sin(whirl)) * (
             0.78 - 0.5 * age), storm)
         size = max((1.25 + 0.7 * own) * gone * (1.0 + 0.2 * storm), 0.001)
-        at = turned(local - middle, angle + age * (own - 0.5) * 16.0) / size
-        far = leaf(at) * size
+        at = rotate2d(-angle - age * (own - 0.5) * 16.0) * (
+            local - middle) / size
+        # A leaf that lies along x, a quarter long.
+        far = sdf.sd_vesica(at.yx, 0.194, 0.144) * size
         # Its lower half in shade, and a rib between the halves.
         tone = mix(tint, shade, step(at.y, 0.0) * 0.75)
         tone = mix(tone, shade * 0.7, 1.0 - smoothstep(
@@ -203,7 +178,7 @@ def mend(at: float2, half: float2, front: float, age: float, seed: float,
     feet = at - float2(0.0, FEET - half.y)
     lit = float3(0.0)
     if front < 0.5:
-        reach = 22.0 + 28.0 * ease(min(age * 1.6, 1.0))
+        reach = 22.0 + 28.0 * quad_out(min(age * 1.6, 1.0))
         far = oval(feet, reach, FLOOR)
         fade = 1.0 - smoothstep(0.55, 1.0, age)
         lit += light.neon(far, tint, 2.4, 4.0) * fade
@@ -213,7 +188,8 @@ def mend(at: float2, half: float2, front: float, age: float, seed: float,
     for index in range(RINGS):
         life = clamp((age - 0.16 * index) / 0.62, 0.0, 1.0)
         middle = feet - float2(0.0, BODY * (0.04 + 1.02 * life))
-        shown = smoothstep(0.0, 0.14, life) * (1.0 - smoothstep(0.7, 1.0, life))
+        shown = smoothstep(0.0, 0.14, life) * (
+            1.0 - smoothstep(0.7, 1.0, life))
         # Its half to the north is the one behind him.
         near = 1.0 - smoothstep(-1.5, 1.5, middle.y)
         lit += light.neon(
@@ -274,7 +250,7 @@ def blaze(at: float2, half: float2, world: float2, way: float, age: float,
     aside = float2(ahead.y, -ahead.x)
     along = dot(at - start, ahead)
     # How far the fire has spread.
-    head = max(long * ease(min(age / SPREAD, 1.0)), 1.0)
+    head = max(long * quad_out(min(age / SPREAD, 1.0)), 1.0)
     # How far north something may stand here and not be hidden.
     open = nearest(stands, pictures, world)
 
@@ -357,17 +333,18 @@ def bolt(local: float2, age: float, seed: float, tint: float3,
         sideways = (rand(seed * 3.0 + jolt * 7.0 + float(index)) - 0.5) * 0.52
         here = float2(sideways * (1.0 - step(4.5, float(index))),
                       1.0 - 1.72 * step_down)
-        far = min(far, dash(local, last, here))
+        far = min(far, sdf.sd_segment(local, last, here))
         last = here
     shown = 1.0 - smoothstep(0.5, 1.0, age)
-    drawn = over(float4(0.0), shade, fill(far - 0.075 - LINE, soft) * shown)
-    drawn = over(drawn, tint, fill(far - 0.075, soft) * shown)
-    drawn = over(drawn, WHITE, fill(far - 0.03, soft) * shown)
+    drawn = over(float4(0.0), shade, sdf.fill_smooth(
+        far - 0.075 - LINE, soft) * shown)
+    drawn = over(drawn, tint, sdf.fill_smooth(far - 0.075, soft) * shown)
+    drawn = over(drawn, WHITE, sdf.fill_smooth(far - 0.03, soft) * shown)
     # Where it strikes: a ring on the ground and a star.
     flat = float2(local.x, (local.y - foot.y) * 2.2)
-    reach = 0.1 + 0.36 * ease(age)
-    burst = abs(length(flat) - reach) - 0.045 * (1.0 - age)
-    drawn = over(drawn, tint, fill(burst, soft * 2.2) * (1.0 - age))
+    reach = 0.1 + 0.36 * quad_out(age)
+    burst = sdf.op_onion(sdf.sd_circle(flat, reach), 0.09 * (1.0 - age))
+    drawn = over(drawn, tint, sdf.fill_smooth(burst, soft * 2.2) * (1.0 - age))
     star = glint(local - foot, max(0.34 * (1.0 - age), 0.001))
     drawn = inked(drawn, star, WHITE, tint, soft)
     return drawn
@@ -376,23 +353,24 @@ def bolt(local: float2, age: float, seed: float, tint: float3,
 def slash(local: float2, age: float, seed: float, tint: float3,
           shade: float3, soft: float) -> float4:
     # A crescent that sweeps round.
-    swept = max(3.7 * ease(min(age * 2.2, 1.0)), 0.001)
+    swept = max(3.7 * quad_out(min(age * 2.2, 1.0)), 0.001)
     angle = mod(atan2(local.y, local.x) - seed * TURN, TURN)
     along = angle / swept
     gone = smoothstep(0.45, 1.0, age)
     thick = 0.17 * sin(clamp(along, 0.0, 1.0) * 3.1416) * (1.0 - gone)
-    far = abs(length(local) - 0.66) - thick + 0.006 + gone * LINE * 1.5
+    far = (sdf.op_onion(sdf.sd_circle(local, 0.66), thick * 2.0) + 0.006
+           + gone * LINE * 1.5)
     far = mix(far, 1.0, step(1.0, along))
     drawn = inked(float4(0.0), far, tint, shade, soft)
-    return over(drawn, WHITE, fill(far + thick * 0.55, soft))
+    return over(drawn, WHITE, sdf.fill_smooth(far + thick * 0.55, soft))
 
 
 def claw(local: float2, age: float, seed: float, tint: float3,
          shade: float3, soft: float) -> float4:
     # Three scratches, drawn from one end to the other.
     drawn = float4(0.0)
-    at = turned(local, 0.95 + (seed - 0.5) * 0.5)
-    reach = ease(min(age * 2.6, 1.0))
+    at = rotate2d(-0.95 - (seed - 0.5) * 0.5) * local
+    reach = quad_out(min(age * 2.6, 1.0))
     shown = 1.0 - smoothstep(0.55, 1.0, age)
     for index in range(3):
         offset = (float(index) - 1.0) * 0.36
@@ -408,15 +386,16 @@ def claw(local: float2, age: float, seed: float, tint: float3,
 
 def cloud(at: float2, age: float, seed: float) -> float:
     # How far outside a puff of smoke: balls that part and dwindle.
-    grown = ease(min(age * 1.5, 1.0))
+    grown = quad_out(min(age * 1.5, 1.0))
     gone = 1.0 - smoothstep(0.45, 1.0, age)
-    far = length(at) - 0.3 * gone
+    far = sdf.sd_circle(at, 0.3 * gone)
     for index in range(6):
         own = rand(seed * 7.0 + index * 3.1)
         angle = index * 1.047 + seed * TURN + own
         middle = (float2(cos(angle), sin(angle) * 0.8) * (0.16 + 0.44 * grown)
                   + float2(0.0, 0.18 * age))
-        far = min(far, length(at - middle) - (0.2 + 0.12 * own) * gone)
+        far = sdf.op_union(far, sdf.sd_circle(
+            at - middle, (0.2 + 0.12 * own) * gone))
     return far
 
 
@@ -433,17 +412,17 @@ def nova(local: float2, age: float, seed: float, tint: float3,
          shade: float3, soft: float) -> float4:
     # A flash, a ring that widens, and rays that fly from it.
     far = length(local)
-    reach = 0.16 + 0.56 * ease(age)
-    drawn = over(float4(0.0), WHITE, fill(
+    reach = 0.16 + 0.56 * quad_out(age)
+    drawn = over(float4(0.0), WHITE, sdf.fill_smooth(
         far - 0.45 * (1.0 - age * 2.6), soft) * 0.85)
     for index in range(8):
         angle = index * 0.7854 + seed * TURN
         way = float2(cos(angle), sin(angle))
-        ray = dash(local, way * (reach + 0.07),
+        ray = sdf.sd_segment(local, way * (reach + 0.07),
                    way * (reach + 0.07 + 0.3 * (1.0 - age)))
         drawn = inked(drawn, ray - 0.04 * (1.0 - age) + 0.004, tint, shade,
                       soft)
-    band = abs(far - reach) - 0.1 * (1.0 - age) + 0.004
+    band = sdf.op_onion(far - reach, 0.2 * (1.0 - age)) + 0.004
     return inked(drawn, band, tint, shade, soft)
 
 

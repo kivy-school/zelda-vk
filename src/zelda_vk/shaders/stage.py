@@ -159,7 +159,8 @@ def vertex(vertex_index: int, instance_index: int, resolution: float2,
     wide = corner
     if fire.w > 0.0:
         wide = corner + float2(
-            (corner.x * 2.0 - 1.0) * ROOM.x, corner.y * ROOM.y) / stand.place.zw
+            (corner.x * 2.0 - 1.0) * ROOM.x,
+            corner.y * ROOM.y) / stand.place.zw
     # Pixels to a unit. The sheet has as many: put on whole pixels, a pixel
     # of the sheet is a pixel of the screen, and the picture is as sharp as
     # Skia drew it.
