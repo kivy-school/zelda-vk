@@ -14,8 +14,10 @@
 # others are built by cibuildwheel from their own repositories. Each
 # repository is taken at the branch the run is given.
 #
-# The wheels are for macOS on x86_64 and on arm64. Both are built on Intel
-# machines: no build waits for an arm64 one.
+# The wheels are for macOS on x86_64 and on arm64, for iOS (the phone, and
+# the simulator of both kinds of Mac) and for Android (the phone and the
+# emulator). All of them are built on Intel Macs: no build waits for an
+# arm64 one.
 name: Wheel index
 
 on:
@@ -50,18 +52,37 @@ env:
   # The machines wheels are built for. For each Python cibuildwheel builds
   # x86_64 first, and a build for arm64 needs that one: it runs on x86_64,
   # with the x86_64 wheels of what it is built against.
-  CIBW_ARCHS: x86_64 arm64
+  CIBW_ARCHS_MACOS: x86_64 arm64
+  # The phone, and the simulator of a Mac with Apple silicon and of an Intel
+  # one.
+  CIBW_ARCHS_IOS: arm64_iphoneos arm64_iphonesimulator x86_64_iphonesimulator
+  # The phone and the emulator.
+  CIBW_ARCHS_ANDROID: arm64_v8a x86_64
+  # The release of Kivy the wheels are built on.
+  KIVY: "2.3.2"
 
 jobs:
   # Kivy with the patches ProjectK exports for it.
   kivy:
-    name: Kivy
+    name: Kivy (${{ matrix.name }})
     runs-on: macos-26-intel
     timeout-minutes: 60
+    strategy:
+      # One that fails does not stop the others: a run shows all that fails.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            name: macOS
+          # mobile-support is what builds Kivy for a phone as for any other
+          # platform, without the tools of kivy-ios and python-for-android.
+          - platform: ios
+            name: iOS
+            patches: --patch mobile-support
+          - platform: android
+            name: Android
+            patches: --patch mobile-support
     env:
-      # As kivy-vk, which runs on macOS 11 and newer. An installer that
-      # is offered PyPI's Kivy as well then takes this one.
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
       # The game's own uv settings are for playing it: they name a folder
       # of wheels that is not in the repository.
       UV_NO_CONFIG: "1"
@@ -76,19 +97,28 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.4.2
 
+      # As kivy-vk, which runs on macOS 11 and newer. An installer that
+      # is offered PyPI's Kivy as well then takes this one.
+      - name: Build for macOS 11 and newer
+        if: matrix.platform == 'macos'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
       # The release of Kivy and the patches it gets. kivy-vulkan is a group:
       # all that is in it.
       - name: Export the patches
         run: >
-          uv run --project projectk projectk export 2.3.2
-          --patch cython-lang --patch kivy-vulkan --to kivy-patch
+          uv run --project projectk projectk export "$KIVY"
+          --patch cython-lang --patch kivy-vulkan ${{ matrix.patches }}
+          --to kivy-patch
 
       - name: Build the wheels
-        run: uv run --with "$CIBUILDWHEEL" tools/build_kivy.py --output wheels
+        run: >
+          uv run --with "$CIBUILDWHEEL" tools/build_kivy.py
+          --platform ${{ matrix.platform }} --output wheels
 
       - uses: actions/upload-artifact@v7
         with:
-          name: kivy
+          name: kivy-${{ matrix.platform }}
           path: wheels/*.whl
           if-no-files-found: error
           retention-days: 7
@@ -96,7 +126,7 @@ jobs:
   # kivy-vk, and kivy-vk-skia, which is built against it and against
   # the Skia in its folder.
   vulkan:
-    name: kivy-vk, kivy-vk-skia
+    name: kivy-vk, kivy-vk-skia (macOS)
     needs: kivy
     runs-on: macos-26-intel
     timeout-minutes: 330
@@ -120,13 +150,12 @@ jobs:
           repository: NucleantUI/kivy-vk-skia
           ref: ${{ inputs.kivy_vk_skia }}
           path: kivy-vk-skia
-          submodules: true
 
       - uses: astral-sh/setup-uv@v10.4.2
 
       - uses: actions/download-artifact@v8
         with:
-          name: kivy
+          name: kivy-macos
           path: wheels
 
       # MoltenVK, shaderc and Skia take long to build, and are the same
@@ -192,21 +221,161 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: vulkan
+          name: vulkan-macos
           path: |
             wheels/kivy_vk-*.whl
             wheels/kivy_vk_skia-*.whl
           if-no-files-found: error
           retention-days: 7
 
+  # kivy-vk and kivy-vk-skia for the phones, each against the MoltenVK,
+  # shaderc and Skia built for it. They come after those of macOS: a build
+  # for Android installs what it is built against for the machine that
+  # builds, and kivy-vk-skia takes skia-python's stubs from its macOS wheels.
+  phones:
+    name: kivy-vk, kivy-vk-skia (${{ matrix.name }})
+    needs: [kivy, vulkan]
+    runs-on: macos-26-intel
+    timeout-minutes: 330
+    strategy:
+      # One that fails does not stop the other: what the other builds of
+      # MoltenVK, shaderc and Skia is kept for the next run.
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            name: iOS
+          # With the Android SDK and the NDK of the machine: it names them
+          # in ANDROID_HOME and ANDROID_NDK_HOME.
+          - platform: android
+            name: Android
+    env:
+      KIVY_WHEELS: ${{ github.workspace }}/wheels
+      PIP_FIND_LINKS: ${{ github.workspace }}/wheels
+      KIVY_DEPS_ROOT: ${{ github.workspace }}/kivy-vk/kivy-dependencies
+    steps:
+      # The game, for tools/skia_stubs.py.
+      - uses: actions/checkout@v7
+
+      - uses: actions/checkout@v7
+        with:
+          repository: NucleantUI/kivy-vk
+          ref: ${{ inputs.kivy_vk }}
+          path: kivy-vk
+
+      - uses: actions/checkout@v7
+        with:
+          repository: NucleantUI/kivy-vk-skia
+          ref: ${{ inputs.kivy_vk_skia }}
+          path: kivy-vk-skia
+
+      - uses: astral-sh/setup-uv@v10.4.2
+
+      # Kivy for the phone, and for this machine.
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: kivy-*
+          path: wheels
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: vulkan-macos
+          path: wheels
+
+      # Kept as those of macOS are, each platform under its own name.
+      - uses: actions/cache/restore@v6
+        id: dependencies
+        with:
+          path: |
+            kivy-vk/kivy-dependencies/dist
+            kivy-vk/kivy-dependencies/build/skia/src
+          key: kivy-dependencies-${{ runner.os }}-${{ matrix.platform }}-${{ hashFiles('kivy-vk/tools/build_*_dependencies.py') }}
+          restore-keys: |
+            kivy-dependencies-${{ runner.os }}-${{ matrix.platform }}-vulkan-${{ hashFiles('kivy-vk/tools/build_vulkan_dependencies.py') }}
+
+      - name: Count the compilers to run at once
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        run: echo "JOBS=$(( $(getconf _NPROCESSORS_ONLN) - 1 ))" >> "$GITHUB_ENV"
+
+      # iOS: MoltenVK and shaderc. Android has Vulkan itself: shaderc.
+      - name: Build MoltenVK and shaderc
+        if: steps.dependencies.outputs.cache-matched-key == ''
+        working-directory: kivy-vk
+        run: >
+          uv run --no-project tools/build_vulkan_dependencies.py
+          --platform ${{ matrix.platform }} --clean --jobs "$JOBS"
+
+      - uses: actions/cache/save@v6
+        if: steps.dependencies.outputs.cache-matched-key == ''
+        with:
+          path: |
+            kivy-vk/kivy-dependencies/dist
+            kivy-vk/kivy-dependencies/build/skia/src
+          key: kivy-dependencies-${{ runner.os }}-${{ matrix.platform }}-vulkan-${{ hashFiles('kivy-vk/tools/build_vulkan_dependencies.py') }}
+
+      - name: Build Skia
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        working-directory: kivy-vk
+        run: >
+          uv run --no-project tools/build_skia_dependencies.py
+          --platform ${{ matrix.platform }} --jobs "$JOBS"
+
+      - uses: actions/cache/save@v6
+        if: steps.dependencies.outputs.cache-hit != 'true'
+        with:
+          path: |
+            kivy-vk/kivy-dependencies/dist
+            kivy-vk/kivy-dependencies/build/skia/src
+          key: ${{ steps.dependencies.outputs.cache-primary-key }}
+
+      - name: Build kivy-vk
+        working-directory: kivy-vk
+        run: >
+          uvx "$CIBUILDWHEEL" --platform ${{ matrix.platform }}
+          --output-dir ../wheels
+
+      # The stubs are written from a module that loads on the machine that
+      # builds, and one for a phone does not: those of the macOS wheels.
+      - name: Take skia-python's stubs from the macOS wheels
+        env:
+          UV_NO_CONFIG: "1"
+        run: uv run tools/skia_stubs.py wheels kivy-vk-skia
+
+      - name: Build kivy-vk-skia
+        working-directory: kivy-vk-skia
+        run: >
+          uvx "$CIBUILDWHEEL" --platform ${{ matrix.platform }}
+          --output-dir ../wheels
+
+      # The folder has the macOS wheels as well: only those built here.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vulkan-${{ matrix.platform }}
+          path: |
+            wheels/kivy_vk-*-${{ matrix.platform }}_*.whl
+            wheels/kivy_vk_skia-*-${{ matrix.platform }}_*.whl
+          if-no-files-found: error
+          retention-days: 7
+
   # KivEnt, and Cymunk, which KivEnt asks for and no index has.
   kivent:
-    name: KivEnt
+    name: KivEnt (${{ matrix.name }})
     needs: kivy
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    # Six wheels of each for iOS, where macOS has four.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos
+            name: macOS
+          - platform: ios
+            name: iOS
+          - platform: android
+            name: Android
     env:
-      MACOSX_DEPLOYMENT_TARGET: "11.0"
       KIVY_WHEELS: ${{ github.workspace }}/wheels
       PIP_FIND_LINKS: ${{ github.workspace }}/wheels
     steps:
@@ -223,22 +392,47 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.4.2
 
+      - name: Build for macOS 11 and newer
+        if: matrix.platform == 'macos'
+        run: echo "MACOSX_DEPLOYMENT_TARGET=11.0" >> "$GITHUB_ENV"
+
+      # Kivy for what is built, and for this machine: a build for Android
+      # installs what it is built against for the machine that builds.
       - uses: actions/download-artifact@v8
         with:
-          name: kivy
+          pattern: kivy-*
           path: wheels
+          merge-multiple: true
 
       - name: Build Cymunk
         working-directory: cymunk
-        run: uvx "$CIBUILDWHEEL" --output-dir ../wheels
+        run: >
+          uvx "$CIBUILDWHEEL" --platform ${{ matrix.platform }}
+          --output-dir ../wheels
 
+      # For the phones, KivEnt's own settings name other indexes that have
+      # Kivy, and for Android the release of it they have wheels of. Here it
+      # is the Kivy of this run, and no other.
       - name: Build KivEnt
         working-directory: kivent
-        run: uvx "$CIBUILDWHEEL" --output-dir ../wheels
+        env:
+          CIBW_ENVIRONMENT_IOS: >-
+            PIP_FIND_LINKS=${{ github.workspace }}/wheels
+            PIP_ONLY_BINARY=kivy
+            PIP_CONSTRAINT=${{ github.workspace }}/kivy.txt
+            CYTHON_FORCE_REGEN=1
+          CIBW_ENVIRONMENT_ANDROID: >-
+            PIP_FIND_LINKS=${{ github.workspace }}/wheels
+            PIP_ONLY_BINARY=kivy
+            PIP_CONSTRAINT=${{ github.workspace }}/kivy.txt
+            CYTHON_FORCE_REGEN=1
+        run: |
+          echo "kivy==$KIVY" > ../kivy.txt
+          uvx "$CIBUILDWHEEL" --platform ${{ matrix.platform }} --output-dir ../wheels
 
       - uses: actions/upload-artifact@v7
         with:
-          name: kivent
+          name: kivent-${{ matrix.platform }}
           path: |
             wheels/cymunk-*.whl
             wheels/kivent-*.whl
@@ -246,11 +440,12 @@ jobs:
           retention-days: 7
 
   # All of them in one environment, before any of them is published. The
-  # machine is an Intel one: it installs and imports the x86_64 wheels, and
-  # those for arm64 do not run on it.
+  # machine is an Intel one: it installs and imports the x86_64 wheels of
+  # macOS. Those for arm64 and for the phones do not run on it: for them it
+  # is enough that every one was built.
   try:
     name: Try
-    needs: [vulkan, kivent]
+    needs: [vulkan, phones, kivent]
     runs-on: macos-26-intel
     timeout-minutes: 30
     env:

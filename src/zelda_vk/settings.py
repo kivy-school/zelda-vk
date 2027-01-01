@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .kiventx.effects import (
-    BOLT, CLAW, FLAME, LEAVES as BURST, NOVA, PUFF, RING, SLASH, SPARKLE,
-    STORM, Look)
+    BOLT, CLAW, GLOW, LEAVES as BURST, NOVA, PUFF, SLASH, STORM, Look, fire,
+    mend)
 
 TILE_SIZE: int = 64
 # Tiles of the world on screen from top to bottom, whatever the window's size.
@@ -43,6 +43,9 @@ KEYS: dict[int, str] = {
     271: "confirm",
 }
 
+# Where there are no keys: the screen has a pad there.
+TOUCH: tuple[str, ...] = ("ios", "android")
+
 FACINGS: tuple[str, ...] = ("down", "up", "left", "right")
 
 # The part of a sprite that is solid: how far in from its left and right
@@ -54,6 +57,12 @@ GRASS_BODY: Body = (6.0, 10.0, 36.0)
 OBJECT_BODY: Body = (8.0, 12.0, 84.0)
 # Strides of the player's walk a second.
 STRIDES: float = 2.6
+
+# Seconds the sun is up over the land, seconds the moon is, and how far
+# into the day the game starts.
+DAY: float = 60.0
+NIGHT: float = 60.0
+MORNING: float = 15.0
 
 # Seconds.
 ATTACK_TIME: float = 0.3
@@ -165,12 +174,9 @@ EFFECTS: dict[str, Look] = {
                   (0.36, 0.69, 0.46), (0.16, 0.42, 0.33)),
     "leaf3": Look(BURST, 132.0, 132.0, 0.0, 0.65,
                   (0.60, 0.84, 0.30), (0.30, 0.57, 0.20)),
-    "aura": Look(RING, 170.0, 170.0, 10.0, 0.55,
-                 (0.78, 1.0, 0.66), (0.30, 0.70, 0.42)),
-    "heal": Look(SPARKLE, 120.0, 150.0, -30.0, 0.7,
-                 (0.80, 1.0, 0.72), (0.30, 0.68, 0.40)),
-    "flame": Look(FLAME, 84.0, 104.0, 14.0, 0.72,
-                  (1.0, 0.64, 0.20), (0.92, 0.30, 0.12)),
+    "heal": mend(150.0, 180.0, 1.0, (0.30, 1.0, 0.42), (0.08, 0.80, 0.32)),
+    "heal_glow": Look(GLOW, 240.0, 240.0, 0.0, 1.0,
+                      (0.30, 0.62, 0.30), (0.06, 0.45, 0.20)),
     "leaf_attack": Look(STORM, 130.0, 130.0, 0.0, 0.45,
                         (0.50, 0.80, 0.34), (0.22, 0.52, 0.26)),
     "thunder": Look(BOLT, 110.0, 230.0, 70.0, 0.45,
@@ -187,5 +193,12 @@ EFFECTS: dict[str, Look] = {
                          (0.99, 0.74, 0.44), (0.88, 0.50, 0.26)),
     "raccoon": Look(PUFF, 320.0, 320.0, 60.0, 0.65,
                     (0.88, 0.70, 0.50), (0.64, 0.45, 0.31)),
+    "dust": Look(PUFF, 104.0, 92.0, 16.0, 0.8,
+                 (0.95, 0.86, 0.66), (0.74, 0.60, 0.42)),
 }
+# The fire spell, by the way he faces: a line of FLAMES tiles.
+EFFECTS.update(
+    ("fire_" + facing, look) for facing, look in fire(
+        FLAMES * TILE_SIZE, 1.0, (1.0, 0.62, 0.20),
+        (0.95, 0.28, 0.08)).items())
 LEAVES: tuple[str, ...] = ("leaf1", "leaf2", "leaf3")

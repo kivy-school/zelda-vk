@@ -5,7 +5,8 @@ from math import cos, sin, tau
 import skia
 
 from .ink import (
-    Form, Shape, Tone, blob, box, curve, flat, glow, line, oval, poly, white)
+    Form, Shape, Shining, Tone, blob, box, curve, flat, glow, line, oval,
+    poly, shining, white)
 
 # What a monster is doing, as its rig is told.
 IDLE: int = 0
@@ -28,38 +29,47 @@ CREAM: Tone = (0xFFFFF8E2, 0xFFFBEAC5, 0xFFE5CA97, 0xFF8A6A3A)
 
 class MonsterArt:
     # A kind of monster, drawn around the middle of the square it stands
-    # on. `SPAN` is how far its picture goes from there, `RATE` how many
-    # times a second it goes through its movement in each state.
+    # on. `SPAN` is how far its picture goes from there, `FEET` how far
+    # under there the ground is that it stands on, `RATE` how many times
+    # a second it goes through its movement in each state.
     SPAN: float = 48.0
+    FEET: float = 27.0
     RATE: tuple[float, float, float] = (0.8, 2.0, 3.0)
 
     def __init__(self) -> None:
         self.flash: skia.Paint = white()
+        self.shine: skia.Paint = shining()
         self.ground: skia.Paint = glow(SHADOW, 1.0)
 
-    def draw(self, canvas: skia.Canvas, state: int, phase: float,
+    def draw(self, canvas: skia.Canvas, lean: bool, state: int, phase: float,
              flash: bool) -> None:
         # `phase` is where the movement is, 0 to 1. `flash` draws it white.
+        # With `lean` no colours are drawn: for the light, how its bodies
+        # lean. White has no shade: it is drawn as what gives light itself.
         if flash:
-            canvas.saveLayer(None, self.flash)
-        self.paint(canvas, state, phase)
+            canvas.saveLayer(None, self.shine if lean else self.flash)
+            lean = False
+        self.paint(canvas, lean, state, phase)
         if flash:
             canvas.restore()
 
-    def paint(self, canvas: skia.Canvas, state: int, phase: float) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool, state: int,
+              phase: float) -> None:
         pass
 
-    def _shadow(self, canvas: skia.Canvas, y: float, width: float,
+    def _shadow(self, canvas: skia.Canvas, lean: bool, y: float, width: float,
                 height: float) -> None:
         # What it throws on the ground, soft at its edge.
+        if lean:
+            return
         canvas.save()
         canvas.translate(0.0, y)
         canvas.scale(width, height)
         canvas.drawCircle(0.0, 0.0, 1.0, self.ground)
         canvas.restore()
 
-    def _put(self, canvas: skia.Canvas, shape: Shape | Form, x: float,
-             y: float, turn: float = 0.0, scale_x: float = 1.0,
+    def _put(self, canvas: skia.Canvas, lean: bool, shape: Shape | Form,
+             x: float, y: float, turn: float = 0.0, scale_x: float = 1.0,
              scale_y: float = 1.0) -> None:
         canvas.save()
         canvas.translate(x, y)
@@ -67,7 +77,7 @@ class MonsterArt:
             canvas.rotate(turn)
         if scale_x != 1.0 or scale_y != 1.0:
             canvas.scale(scale_x, scale_y)
-        shape.draw(canvas)
+        shape.draw(canvas, lean)
         canvas.restore()
 
 
@@ -82,7 +92,9 @@ class BambooArt(MonsterArt):
             curve([(-10.6, 0), (0, 2.4), (10.6, 0)]), line(1.3, STALK[3]))
         self.ring_light: Shape = Shape(
             curve([(-10.2, 1.5), (0, 3.9), (4.0, 3.4)]), line(0.9, STALK[0]))
-        self.rim: Form = Form(oval(0, -20.6, 8.2, 2.8), LEAF, 0.0, 0.0, 0.9)
+        # Cut straight across at the top.
+        self.rim: Form = Form(
+            oval(0, -20.6, 8.2, 2.8), LEAF, 0.0, 0.0, 0.9, 0.0)
         self.leaf: Form = Form(
             blob([(0, 0), (9, -4.5), (20, 0), (9, 4.5)], (0, 2)), LEAF, 0.9,
             1.6)
@@ -97,49 +109,51 @@ class BambooArt(MonsterArt):
         self.mouth: Shape = Shape(
             curve([(-3, 1), (0, -0.8), (3, 1)]), line(1.1, STALK[3]))
 
-    def paint(self, canvas: skia.Canvas, state: int, phase: float) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool, state: int,
+              phase: float) -> None:
         swing = sin(phase * tau)
         step = swing if state == MOVE else 0.0
         hop = -3.0 * abs(swing) if state == MOVE else 0.0
-        lean = 3.0 * swing if state != ATTACK else 0.0
+        tilt = 3.0 * swing if state != ATTACK else 0.0
         spread = (48.0 + 22.0 * abs(swing) if state == ATTACK
                   else 12.0 + 8.0 * swing)
-        self._shadow(canvas, 27.0, 17.0, 5.0)
+        self._shadow(canvas, lean, self.FEET, 17.0, 5.0)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.leg, side * 12.0, 17.0 + 2.5 * side * step,
-                      side * -24.0)
-            self._put(canvas, self.leg, side * 5.5, 19.0 - 2.5 * side * step,
-                      side * -8.0)
+            self._put(canvas, lean, self.leg, side * 12.0,
+                      17.0 + 2.5 * side * step, side * -24.0)
+            self._put(canvas, lean, self.leg, side * 5.5,
+                      19.0 - 2.5 * side * step, side * -8.0)
         canvas.save()
         canvas.translate(0.0, hop)
-        canvas.rotate(lean, 0.0, 22.0)
+        canvas.rotate(tilt, 0.0, 22.0)
         for side in (-1.0, 1.0):
             canvas.save()
             canvas.translate(side * 9.0, -3.0)
             canvas.scale(side, 1.0)
             canvas.rotate(-spread)
-            self.leaf.draw(canvas)
-            self.vein.draw(canvas)
+            self.leaf.draw(canvas, lean)
+            self.vein.draw(canvas, lean)
             canvas.restore()
             canvas.save()
             canvas.translate(side * 3.0, -21.0)
             canvas.scale(side, 1.0)
             canvas.rotate(-58.0 - 0.3 * spread)
             canvas.scale(0.8, 0.8)
-            self.leaf.draw(canvas)
-            self.vein.draw(canvas)
+            self.leaf.draw(canvas, lean)
+            self.vein.draw(canvas, lean)
             canvas.restore()
-        self.stalk.draw(canvas)
+        self.stalk.draw(canvas, lean)
         for y in (2.0, 12.0):
-            self._put(canvas, self.ring, 0.0, y)
-            self._put(canvas, self.ring_light, 0.0, y)
-        self.rim.draw(canvas)
+            self._put(canvas, lean, self.ring, 0.0, y)
+            self._put(canvas, lean, self.ring_light, 0.0, y)
+        self.rim.draw(canvas, lean)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.eye, side * 4.8, -9.0)
-            self._put(canvas, self.pupil, side * 4.4, -9.0)
-            self._put(canvas, self.glint, side * 4.4, -9.0)
-            self._put(canvas, self.brow, side * 4.8, -13.4, 0.0, -side, 1.0)
-        self._put(canvas, self.mouth, 0.0, -3.2,
+            self._put(canvas, lean, self.eye, side * 4.8, -9.0)
+            self._put(canvas, lean, self.pupil, side * 4.4, -9.0)
+            self._put(canvas, lean, self.glint, side * 4.4, -9.0)
+            self._put(canvas, lean, self.brow, side * 4.8, -13.4, 0.0, -side,
+                      1.0)
+        self._put(canvas, lean, self.mouth, 0.0, -3.2,
                   0.0, 1.0, -1.6 if state == ATTACK else 1.0)
         canvas.restore()
 
@@ -163,38 +177,46 @@ class SpiritArt(MonsterArt):
             Shape(core, flat(0xFFFFEE9C)),
             glow(0x80FFB85A, 1.0))
         self.light: skia.Path = oval(0, 0, 1, 1)
+        # A flame gives light itself.
+        self.fire: Shining = Shining(flame, flat(0))
         self.eye: Shape = Shape(box(-1.6, -3.2, 3.2, 6.4, 1.6), flat(DARK))
         self.glare: Shape = Shape(
             poly([(-3.4, -3.4), (3.4, -0.6), (3.4, 3.2), (-3.4, 3.2)]),
             flat(DARK))
 
-    def paint(self, canvas: skia.Canvas, state: int, phase: float) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool, state: int,
+              phase: float) -> None:
         wave = sin(phase * tau)
         flame, core, light = self.cold if state == IDLE else self.hot
         lift = -4.0 + 2.5 * wave
         grow = 1.14 + 0.08 * wave if state == ATTACK else 1.0
-        self._shadow(canvas, 27.0, 13.5 - 1.4 * wave, 4.2)
+        self._shadow(canvas, lean, self.FEET, 13.5 - 1.4 * wave, 4.2)
         canvas.save()
         canvas.translate(0.0, lift)
-        canvas.save()
-        canvas.scale(30.0 * grow, 30.0 * grow)
-        canvas.drawPath(self.light, light)
-        canvas.restore()
+        if not lean:
+            canvas.save()
+            canvas.scale(30.0 * grow, 30.0 * grow)
+            canvas.drawPath(self.light, light)
+            canvas.restore()
         canvas.scale(grow, grow)
         # The tip leans one way and back: the foot of the flame stays.
         canvas.save()
         canvas.translate(0.0, 19.0)
         canvas.skew(0.16 * wave, 0.0)
         canvas.translate(0.0, -19.0)
-        flame.draw(canvas)
-        canvas.scale(1.0, 0.92 + 0.1 * cos(phase * 2.0 * tau), )
-        core.draw(canvas)
+        if lean:
+            self.fire.draw(canvas, True)
+        else:
+            flame.draw(canvas)
+            canvas.scale(1.0, 0.92 + 0.1 * cos(phase * 2.0 * tau), )
+            core.draw(canvas)
         canvas.restore()
         for side in (-1.0, 1.0):
             if state == IDLE:
-                self._put(canvas, self.eye, side * 4.6, 4.0)
+                self._put(canvas, lean, self.eye, side * 4.6, 4.0)
             else:
-                self._put(canvas, self.glare, side * 5.0, 4.0, 0.0, side, 1.0)
+                self._put(canvas, lean, self.glare, side * 5.0, 4.0, 0.0,
+                          side, 1.0)
         canvas.restore()
 
 
@@ -219,34 +241,37 @@ class SquidArt(MonsterArt):
             poly([(-5.4, -2.6), (5.4, 0.8), (5.4, 2.4), (-5.4, -0.8)]),
             flat(SQUID[3]))
 
-    def paint(self, canvas: skia.Canvas, state: int, phase: float) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool, state: int,
+              phase: float) -> None:
         wave = sin(phase * tau)
         other = cos(phase * tau)
         flare = 26.0 if state == ATTACK else 0.0
         squash = 0.04 * wave if state != ATTACK else 0.1 * abs(wave)
         hop = -2.5 * abs(wave) if state == MOVE else 0.0
-        self._shadow(canvas, 27.0, 19.0, 5.4)
+        self._shadow(canvas, lean, self.FEET, 19.0, 5.4)
         canvas.save()
         canvas.translate(0.0, hop)
         for index, x in enumerate((-10.5, -3.6, 3.6, 10.5)):
             side = -1.0 if x < 0 else 1.0
             sway = wave if index % 2 else other
-            self._put(canvas, self.arm, x, 7.0,
+            self._put(canvas, lean, self.arm, x, 7.0,
                       -side * (flare * (1.4 if abs(x) > 5 else 0.5))
                       + 12.0 * sway)
         canvas.translate(0.0, 11.0)
         canvas.scale(1.0 + squash, 1.0 - squash)
         canvas.translate(0.0, -11.0)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.fin, side * 9.0, -19.0, 0.0, side, 1.0)
-        self.mantle.draw(canvas)
-        self._put(canvas, self.spot, -5.0, -20.0)
-        self._put(canvas, self.spot, 4.0, -22.5, 0.0, 0.7, 0.7)
-        self._put(canvas, self.spot, 9.0, -15.0, 0.0, 0.6, 0.6)
+            self._put(canvas, lean, self.fin, side * 9.0, -19.0, 0.0, side,
+                      1.0)
+        self.mantle.draw(canvas, lean)
+        self._put(canvas, lean, self.spot, -5.0, -20.0)
+        self._put(canvas, lean, self.spot, 4.0, -22.5, 0.0, 0.7, 0.7)
+        self._put(canvas, lean, self.spot, 9.0, -15.0, 0.0, 0.6, 0.6)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.eye, side * 6.2, -4.0)
-            self._put(canvas, self.pupil, side * 6.2, -4.0)
-            self._put(canvas, self.brow, side * 6.2, -9.6, 0.0, -side, 1.0)
+            self._put(canvas, lean, self.eye, side * 6.2, -4.0)
+            self._put(canvas, lean, self.pupil, side * 6.2, -4.0)
+            self._put(canvas, lean, self.brow, side * 6.2, -9.6, 0.0, -side,
+                      1.0)
         canvas.restore()
 
 
@@ -254,6 +279,7 @@ class RaccoonArt(MonsterArt):
     # The big one: a raccoon as tall as three of the others, with a ringed
     # tail and claws.
     SPAN: float = 140.0
+    FEET: float = 100.0
     RATE: tuple[float, float, float] = (0.5, 1.2, 2.2)
 
     def __init__(self) -> None:
@@ -286,7 +312,8 @@ class RaccoonArt(MonsterArt):
                   (-44, 14), (-56, -14), (-38, -44)]), FUR, 4.5, 11.0, 2.6)
         self.mask: Form = Form(
             blob([(0, -22), (26, -28), (50, -12), (32, 2), (0, -4),
-                  (-32, 2), (-50, -12), (-26, -28)]), MASK, 0.0, 4.0, 0.0)
+                  (-32, 2), (-50, -12), (-26, -28)]), MASK, 0.0, 4.0, 0.0,
+            None)
         self.snout: Form = Form(oval(0, 8, 20, 14), CREAM, 2.0, 4.0, 1.6)
         self.nose: Shape = Shape(oval(0, 1, 6.5, 4.5), flat(DARK))
         self.nose_light: Shape = Shape(
@@ -299,25 +326,27 @@ class RaccoonArt(MonsterArt):
         self.brow: Shape = Shape(
             poly([(-10, -4), (10, 2), (10, 6), (-10, 0)]), flat(MASK[3]))
 
-    def paint(self, canvas: skia.Canvas, state: int, phase: float) -> None:
+    def paint(self, canvas: skia.Canvas, lean: bool, state: int,
+              phase: float) -> None:
         wave = sin(phase * tau)
         breathe = 0.025 * wave
         sway = 5.0 * wave if state == MOVE else 0.0
         raised = 1.0 if state == ATTACK else 0.0
-        self._shadow(canvas, 100.0, 92.0, 18.0)
+        self._shadow(canvas, lean, self.FEET, 92.0, 18.0)
         # The tail, ringed: the rings are cut to its shape.
         canvas.save()
         canvas.translate(40.0, 78.0)
         canvas.rotate(6.0 * wave + 10.0 * raised)
-        self.tail.draw(canvas)
-        canvas.save()
-        canvas.clipPath(self.tail.path, True)
-        canvas.drawPath(self.rings, self.ring_paint)
-        canvas.restore()
-        canvas.drawPath(self.tail.path, self.tail.outline)
+        self.tail.draw(canvas, lean)
+        if not lean:
+            canvas.save()
+            canvas.clipPath(self.tail.path, True)
+            canvas.drawPath(self.rings, self.ring_paint)
+            canvas.restore()
+            canvas.drawPath(self.tail.path, self.tail.outline)
         canvas.restore()
         for side in (-1.0, 1.0):
-            self._put(canvas, self.foot, side * 36.0,
+            self._put(canvas, lean, self.foot, side * 36.0,
                       98.0 - (6.0 * max(side * wave, 0.0)
                               if state == MOVE else 0.0))
         canvas.save()
@@ -325,31 +354,31 @@ class RaccoonArt(MonsterArt):
         canvas.translate(0.0, 98.0)
         canvas.scale(1.0 + breathe, 1.0 - breathe)
         canvas.translate(0.0, -98.0)
-        self.body.draw(canvas)
-        self.belly.draw(canvas)
+        self.body.draw(canvas, lean)
+        self.belly.draw(canvas, lean)
         for side in (-1.0, 1.0):
             canvas.save()
             canvas.translate(side * 60.0, -2.0)
             canvas.scale(side, 1.0)
             canvas.rotate(-18.0 - raised * (96.0 + 26.0 * wave) - 0.8 * sway)
-            self.claws.draw(canvas)
-            self.arm.draw(canvas)
+            self.claws.draw(canvas, lean)
+            self.arm.draw(canvas, lean)
             canvas.restore()
         canvas.translate(0.0, -34.0 + 2.0 * wave)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.ear, side * 36.0, -42.0, side * 16.0)
-        self.head.draw(canvas)
-        self.mask.draw(canvas)
-        self.snout.draw(canvas)
-        self.nose.draw(canvas)
-        self.nose_light.draw(canvas)
+            self._put(canvas, lean, self.ear, side * 36.0, -42.0, side * 16.0)
+        self.head.draw(canvas, lean)
+        self.mask.draw(canvas, lean)
+        self.snout.draw(canvas, lean)
+        self.nose.draw(canvas, lean)
+        self.nose_light.draw(canvas, lean)
         for side in (-1.0, 1.0):
-            self._put(canvas, self.fang, side * 8.0, 14.0)
-            self._put(canvas, self.eye, side * 22.0, -14.0)
-            self._put(canvas, self.pupil, side * 22.0, -14.0)
+            self._put(canvas, lean, self.fang, side * 8.0, 14.0)
+            self._put(canvas, lean, self.eye, side * 22.0, -14.0)
+            self._put(canvas, lean, self.pupil, side * 22.0, -14.0)
             if state != IDLE:
-                self._put(canvas, self.brow, side * 22.0, -22.0, 0.0, -side,
-                          1.0)
+                self._put(canvas, lean, self.brow, side * 22.0, -22.0, 0.0,
+                          -side, 1.0)
         canvas.restore()
 
 

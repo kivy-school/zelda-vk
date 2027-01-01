@@ -147,6 +147,8 @@ class Terrain:
     # knows these.
     EDGE: float = 6.0
     SHORE: float = 30.0
+    # A dune's is its slope.
+    MOUND: float = 12.0
 
     def __init__(self, rows: list[list[str]], size: float) -> None:
         self.width: float = len(rows[0]) * size
@@ -174,7 +176,7 @@ class Terrain:
               _mask(blue, edge))),
             ((region(rows, PATH, size), _mask(red, edge)),
              (region(rows, SAND + DUNE, size), _mask(green, edge)),
-             (region(rows, DUNE, size), _mask(blue, edge))))
+             (region(rows, DUNE, size), _mask(blue, self.MOUND))))
         self._panel: skia.Rect = skia.Rect.MakeWH(
             self.panel_width, self.sheet_height)
 

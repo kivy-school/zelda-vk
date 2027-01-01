@@ -69,8 +69,20 @@ class Actor:
             and self.y - self.half_height < box.y + box.height
         )
 
+    def shift(self, dx: float, dy: float) -> None:
+        # Moved, whatever is in the way.
+        box = self.hitbox
+        box.x += dx
+        box.y += dy
+        self.move_to(self.x + dx, self.y + dy)
+
     def place(self, x: float, y: float) -> None:
         box = self.hitbox
         box.x = x - box.width / 2
         box.y = y - self._rise
         self.move_to(x, y)
+
+    def set_down(self, x: float, y: float) -> None:
+        # Its solid part on the ground at x, y: the middle of its bottom
+        # edge there.
+        self.place(x, y + self._rise)
